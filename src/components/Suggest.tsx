@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import { AddButton, TrackLine } from "./music";
 import { Skeleton } from "./skeleton";
 import { useStore } from "@/lib/store";
-import { norm, score, type Song, type Lang, type Track } from "@/lib/model";
+import { bannedMatch, norm, score, type Song, type Lang, type Track } from "@/lib/model";
 
 export interface Suggestion { track: Track; lang: Lang; because: string[]; strength: number; votes: number }
 
@@ -37,7 +37,7 @@ export function useSuggestions(items: Song[]) {
     setBusy(true);
     setErr(null);
     try {
-      const exclude = [...space.songs.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)), ...space.banned.map((b) => b.text)];
+      const exclude = [...space.songs.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)), ...space.banned.map((b) => b.artist ?? b.text)];
       const r = await fetch("/api/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seeds, exclude, limit: 36 }) });
       const j = await r.json();
       if (n !== seq.current) return;
@@ -65,7 +65,7 @@ export function SuggestionList({ items, lane, empty, max = 36, label }: { items:
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   // hide what got added meanwhile
   const inPlan = new Set(space.songs.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)));
-  const list = (data ?? []).filter((s) => !hidden.has(s.track.key) && !inPlan.has(norm(s.track.title) + "|" + norm(s.track.artist))).slice(0, max);
+  const list = (data ?? []).filter((s) => !hidden.has(s.track.key) && !inPlan.has(norm(s.track.title) + "|" + norm(s.track.artist)) && !bannedMatch(space, s.track)).slice(0, max);
   const queue = list.map((s) => s.track);
 
   if (!seeds.length) return <p className="rounded-[var(--radius-md)] bg-white/60 px-4 py-5 text-[14.5px] text-ink-3 hairline">{empty}</p>;

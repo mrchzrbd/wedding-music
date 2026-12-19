@@ -16,13 +16,13 @@ import { SongSheetProvider } from "./SongSheet";
 import { TriageProvider } from "./Triage";
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Board", icon: "board" },
-  { href: "/overview", label: "Overview", icon: "home" },
+  { href: "/", label: "Home", icon: "home" },
+  { href: "/board", label: "Board", icon: "board" },
   { href: "/discover", label: "Discover", icon: "sparkle" },
+  { href: "/avoid", label: "Avoid", icon: "ban" },
   { href: "/sheet", label: "DJ sheet", icon: "file" },
-  { href: "/team", label: "Team", icon: "users" },
 ];
-const isOn = (href: string, path: string) => (href === "/" ? path === "/" || path.startsWith("/p/") : path.startsWith(href));
+const isOn = (href: string, path: string) => (href === "/" ? path === "/" : href === "/board" ? path.startsWith("/board") || path.startsWith("/p/") : path.startsWith(href));
 
 /* ------------------------------------------------------------------ */
 const SearchCtx = createContext<{ open: (segment?: string, q?: string) => void }>({ open: () => {} });
@@ -48,7 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", k);
   }, [open, segFromPath]);
 
-  const wide = path === "/";
+  const wide = path.startsWith("/board");
   if (path === "/join") return <>{children}</>;
   if (!ready) return <Splash />;
   if (!me) return <WhoAreYou />;
@@ -72,7 +72,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 return (
                   <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={cx("relative rounded-full px-3.5 py-2 text-[15px] font-medium transition-colors", on ? "bg-ink text-ivory" : "text-ink-2 hover:bg-ink/5 hover:text-ink")}>
                     {n.label}
-                    {n.href === "/" && pending > 0 && <span className="num ml-1.5 rounded-full bg-ochre px-1.5 text-[11px] font-bold text-white">{pending}</span>}
+                    {n.href === "/board" && pending > 0 && <span className="num ml-1.5 rounded-full bg-ochre px-1.5 text-[11px] font-bold text-white">{pending}</span>}
                   </Link>
                 );
               })}
@@ -100,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 <Link key={n.href} href={n.href} className={cx("relative flex h-16 flex-col items-center justify-center gap-0.5 text-[11.5px] font-medium", on ? "text-sage-700" : "text-ink-3")}>
                   <Icon name={n.icon} size={21} />
                   {n.label}
-                  {n.href === "/" && pending > 0 && <span className="num absolute top-2 right-[calc(50%-20px)] rounded-full bg-ochre px-1.5 text-[10px] font-bold text-white">{pending}</span>}
+                  {n.href === "/board" && pending > 0 && <span className="num absolute top-2 right-[calc(50%-20px)] rounded-full bg-ochre px-1.5 text-[10px] font-bold text-white">{pending}</span>}
                 </Link>
               );
             })}

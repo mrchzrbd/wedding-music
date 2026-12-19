@@ -63,54 +63,126 @@ export interface Person {
   joinedAt: number;
 }
 
-export interface Banned { id: string; text: string; by: string }
+/** The avoid list: an artist (matches any of their songs) or one song. */
+export interface Banned {
+  id: string;
+  text: string; // what was typed, or "Title – Artist"
+  by: string;
+  kind?: "artist" | "song";
+  artist?: string;
+  title?: string;
+  artwork?: string;
+  reason?: string;
+  at?: number;
+}
+
+/** A category on a board other than Moments (a language, a genre, a decade, anything). */
+export interface Rule { lang?: Lang; genres?: string[]; from?: number; to?: number }
+export interface Cat { id: string; name: string; icon: string; color: string; songs: string[]; rule?: Rule; note?: string }
+export type BoardKind = "moments" | "language" | "genre" | "decade" | "custom";
+export interface Group { id: string; name: string; icon: string; kind: BoardKind; auto: boolean; cats: Cat[] }
 export interface Activity { id: string; at: number; by: string; text: string; songId?: string }
 
 export interface Space {
-  v: 2;
+  v: 3;
   title: string;
   date: string;
   venue: string;
   people: Person[];
   songs: Song[];
-  segments: Segment[];
+  segments: Segment[]; // the Moments board
+  groups: Group[]; // every other board
   banned: Banned[];
   activity: Activity[];
-  settings: { country: string };
+  settings: { country: string; momentsName?: string; targets?: Partial<Record<Lang, number>> };
 }
 
 /* ------------------------------------------------------------------ */
-/*  Lanes: the two working buckets, then the sections                  */
+/*  Boards and lists                                                   */
+/*  A "list" is a column on a board: a moment, a language, a genre…    */
 /* ------------------------------------------------------------------ */
+export const MOMENTS = "moments";
 export const UNSORTED = "unsorted";
 export const UNSURE = "unsure";
-export type LaneKind = "unsorted" | "unsure" | "section";
-export interface Lane { id: string; name: string; icon: string; kind: LaneKind; hint: string; seg?: Segment }
 
-export function lanes(space: Space): Lane[] {
+export interface List { id: string; name: string; icon: string; color?: string; songs: string[]; board: string; seg?: Segment; cat?: Cat }
+export interface BoardInfo { id: string; name: string; icon: string; kind: BoardKind; auto: boolean; lists: List[] }
+
+export function boards(space: Space): BoardInfo[] {
   return [
-    { id: UNSORTED, name: "Unsorted", icon: "inbox", kind: "unsorted", hint: "Songs that aren't in any section yet" },
-    { id: UNSURE, name: "Not sure", icon: "alert", kind: "unsure", hint: "Every song flagged “not sure”, wherever it is" },
-    ...space.segments.map((s) => ({ id: s.id, name: s.name, icon: s.icon, kind: "section" as const, hint: s.mood, seg: s })),
+    { id: MOMENTS, name: space.settings.momentsName || "Moments", icon: "clock", kind: "moments", auto: false, lists: space.segments.map((g) => ({ id: g.id, name: g.name, icon: g.icon, songs: g.songs, board: MOMENTS, seg: g })) },
+    ...space.groups.map((b) => ({ id: b.id, name: b.name, icon: b.icon, kind: b.kind, auto: b.auto, lists: b.cats.map((c) => ({ id: c.id, name: c.name, icon: c.icon, color: c.color, songs: c.songs, board: b.id, cat: c })) })),
+  ];
+}
+export const boardById = (space: Space, id: string) => boards(space).find((b) => b.id === id) ?? boards(space)[0];
+export const allLists = (space: Space) => boards(space).flatMap((b) => b.lists);
+export const listById = (space: Space, id: string) => allLists(space).find((l) => l.id === id);
+export const boardOfList = (space: Space, id: string) => listById(space, id)?.board ?? MOMENTS;
+
+/** Change one list (a moment or a category), wherever it lives. */
+export function mapList(s: Space, id: string, f: (songs: string[]) => string[]): Space {
+  if (s.segments.some((g) => g.id === id)) return { ...s, segments: s.segments.map((g) => (g.id === id ? { ...g, songs: f(g.songs) } : g)) };
+  return { ...s, groups: s.groups.map((b) => (b.cats.some((c) => c.id === id) ? { ...b, cats: b.cats.map((c) => (c.id === id ? { ...c, songs: f(c.songs) } : c)) } : b)) };
+}
+export function mapAllLists(s: Space, f: (songs: string[], id: string) => string[]): Space {
+  return { ...s, segments: s.segments.map((g) => ({ ...g, songs: f(g.songs, g.id) })), groups: s.groups.map((b) => ({ ...b, cats: b.cats.map((c) => ({ ...c, songs: f(c.songs, c.id) })) })) };
+}
+
+export type LaneKind = "unsorted" | "unsure" | "section";
+export interface Lane { id: string; name: string; icon: string; kind: LaneKind; hint: string; board: string; seg?: Segment; cat?: Cat; color?: string }
+
+export function lanes(space: Space, boardId: string = MOMENTS): Lane[] {
+  const b = boardById(space, boardId);
+  const noun = b.kind === "moments" ? "a moment" : b.kind === "language" ? "a language" : b.kind === "genre" ? "a genre" : b.kind === "decade" ? "a decade" : `a ${b.name.toLowerCase()} category`;
+  return [
+    { id: UNSORTED, name: "Unsorted", icon: "inbox", kind: "unsorted", hint: `Songs without ${noun} yet`, board: b.id },
+    // "not sure" is about the song, not how it's sorted, so it lives on Moments only
+    ...(b.kind === "moments" ? [{ id: UNSURE, name: "Not sure", icon: "alert", kind: "unsure" as const, hint: "Every song flagged “not sure”, wherever it is", board: b.id }] : []),
+    ...b.lists.map((l) => ({ id: l.id, name: l.name, icon: l.icon, kind: "section" as const, hint: l.seg?.mood ?? l.cat?.note ?? "", board: b.id, seg: l.seg, cat: l.cat, color: l.color })),
   ];
 }
 
-export function laneSongs(space: Space, laneId: string): Song[] {
+export function laneSongs(space: Space, laneId: string, boardId: string = MOMENTS): Song[] {
   if (laneId === UNSORTED) {
-    const placed = new Set(space.segments.flatMap((s) => s.songs));
+    const placed = new Set(boardById(space, boardId).lists.flatMap((l) => l.songs));
     return space.songs.filter((s) => !placed.has(s.id)).sort((a, b) => b.addedAt - a.addedAt);
   }
   if (laneId === UNSURE) return space.songs.filter((s) => s.unsure).sort((a, b) => b.addedAt - a.addedAt);
-  const seg = space.segments.find((s) => s.id === laneId);
-  if (!seg) return [];
+  const l = listById(space, laneId);
+  if (!l) return [];
   const by = new Map(space.songs.map((s) => [s.id, s]));
-  return seg.songs.map((id) => by.get(id)).filter(Boolean) as Song[];
+  return l.songs.map((id) => by.get(id)).filter(Boolean) as Song[];
 }
 
-export const laneName = (space: Space, id: string) =>
-  id === UNSORTED ? "Unsorted" : id === UNSURE ? "Not sure" : (space.segments.find((s) => s.id === id)?.name ?? id);
+export const laneName = (space: Space, id: string) => (id === UNSORTED ? "Unsorted" : id === UNSURE ? "Not sure" : (listById(space, id)?.name ?? id));
 
 export const sectionsOf = (space: Space, songId: string) => space.segments.filter((s) => s.songs.includes(songId));
+/** Categories on the other boards (language, genre, decade, custom). */
+export const tagsOf = (space: Space, songId: string) => space.groups.flatMap((b) => b.cats.filter((c) => c.songs.includes(songId)).map((c) => ({ ...c, board: b.name, kind: b.kind })));
+
+/** Which categories a new song belongs in, by each auto board's rules. */
+export function autoPlace(space: Space, song: Pick<Song, "track" | "lang">, skipBoard?: string): string[] {
+  const out: string[] = [];
+  for (const b of space.groups) {
+    if (!b.auto || b.id === skipBoard) continue;
+    const hit = b.cats.find((c) => ruleMatch(c.rule, song));
+    if (hit) out.push(hit.id);
+  }
+  return out;
+}
+export function ruleMatch(r: Rule | undefined, song: Pick<Song, "track" | "lang">) {
+  if (!r) return false;
+  if (r.lang) return song.lang === r.lang;
+  if (r.genres?.length) {
+    const g = (song.track.genre ?? "").toLowerCase();
+    return !!g && r.genres.some((x) => x.trim() && g.includes(x.trim().toLowerCase()));
+  }
+  if (r.from || r.to) {
+    const y = song.track.year;
+    return !!y && y >= (r.from ?? 0) && y <= (r.to ?? 9999);
+  }
+  return false;
+}
 
 /* ------------------------------------------------------------------ */
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -157,9 +229,15 @@ export const norm = (s: string) =>
 const dupKey = (t: Track) => norm(t.title) + "|" + norm(t.artist).split(" ")[0];
 export const findDuplicate = (space: Space, t: Track) => space.songs.find((s) => s.track.key === t.key || dupKey(s.track) === dupKey(t));
 
-export function bannedMatch(space: Space, t: Track) {
-  const hay = norm(`${t.title} ${t.artist}`);
+/** Is this song on the avoid list? Artists match any of their songs. */
+export function bannedMatch(space: Space, t: Pick<Track, "title" | "artist">) {
+  const artist = norm(t.artist), title = norm(t.title), hay = `${title} ${artist}`;
   return space.banned.find((b) => {
+    if (b.kind === "artist") {
+      const a = norm(b.artist ?? b.text);
+      return a.length > 1 && (artist === a || artist.split(/ (?:and|feat|x|et) /).some((p) => p.trim() === a) || artist.startsWith(a + " "));
+    }
+    if (b.kind === "song" && b.title) return title === norm(b.title) && (!b.artist || artist.includes(norm(b.artist).split(" ")[0]));
     const n = norm(b.text);
     return n.length > 2 && hay.includes(n);
   });

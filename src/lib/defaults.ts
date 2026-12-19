@@ -1,4 +1,4 @@
-import type { Lang, Segment, Space } from "./model";
+import type { Group, Lang, Segment, Space } from "./model";
 
 /**
  * The first run of show. Everything here can be edited in the app;
@@ -17,15 +17,55 @@ export const DEFAULT_SEGMENTS: Segment[] = [
   { id: "brunch", name: "Brunch (next day)", start: "12:00", minutes: 120, energy: [1, 3], icon: "sun", mood: "Easy Sunday morning music.", songs: [] },
 ];
 
+/** The other boards: the same songs, sorted another way. New songs are placed automatically. */
+export function defaultGroups(): Group[] {
+  return [
+    {
+      id: "b-lang", name: "Languages", icon: "languages", kind: "language", auto: true,
+      cats: [
+        { id: "l-lb", name: "Lebanese & Arabic", icon: "globe", color: "#c2643c", songs: [], rule: { lang: "lb" } },
+        { id: "l-am", name: "Armenian", icon: "globe", color: "#b7862c", songs: [], rule: { lang: "am" } },
+        { id: "l-fr", name: "French", icon: "globe", color: "#4f86a3", songs: [], rule: { lang: "fr" } },
+        { id: "l-en", name: "English", icon: "globe", color: "#758a52", songs: [], rule: { lang: "en" } },
+        { id: "l-other", name: "Other languages", icon: "globe", color: "#8a7f9a", songs: [], rule: { lang: "other" } },
+      ],
+    },
+    {
+      id: "b-genre", name: "Genres", icon: "disc", kind: "genre", auto: true,
+      cats: [
+        { id: "g-pop", name: "Pop", icon: "sparkle", color: "#c2643c", songs: [], rule: { genres: ["pop", "variété", "variete", "chanson", "singer/songwriter"] } },
+        { id: "g-arabic", name: "Oriental & folk", icon: "wave", color: "#b7862c", songs: [], rule: { genres: ["arabic", "khaleeji", "oriental", "middle east", "tarab", "raï", "armenian", "worldwide"] } },
+        { id: "g-dance", name: "Dance & electro", icon: "bolt", color: "#8a5480", songs: [], rule: { genres: ["dance", "electronic", "house", "techno", "disco", "edm"] } },
+        { id: "g-hiphop", name: "Hip-hop & R&B", icon: "music", color: "#1e2219", songs: [], rule: { genres: ["hip-hop", "hip hop", "rap", "r&b", "soul", "funk"] } },
+        { id: "g-rock", name: "Rock", icon: "bolt", color: "#a8432f", songs: [], rule: { genres: ["rock", "alternative", "indie", "metal", "punk"] } },
+        { id: "g-jazz", name: "Jazz & lounge", icon: "moon", color: "#4f86a3", songs: [], rule: { genres: ["jazz", "vocal", "blues", "easy listening", "lounge", "classical", "soundtrack"] } },
+        { id: "g-latin", name: "Latin & world", icon: "sun", color: "#758a52", songs: [], rule: { genres: ["latin", "reggae", "world", "afro", "brazil", "bossa", "salsa"] } },
+      ],
+    },
+    {
+      id: "b-decade", name: "Decades", icon: "clock", kind: "decade", auto: true,
+      cats: [
+        { id: "d-old", name: "Before 1980", icon: "disc", color: "#8a5480", songs: [], rule: { from: 1900, to: 1979 } },
+        { id: "d-80", name: "80s", icon: "disc", color: "#c2643c", songs: [], rule: { from: 1980, to: 1989 } },
+        { id: "d-90", name: "90s", icon: "disc", color: "#b7862c", songs: [], rule: { from: 1990, to: 1999 } },
+        { id: "d-00", name: "2000s", icon: "disc", color: "#758a52", songs: [], rule: { from: 2000, to: 2009 } },
+        { id: "d-10", name: "2010s", icon: "disc", color: "#4f86a3", songs: [], rule: { from: 2010, to: 2019 } },
+        { id: "d-20", name: "2020s", icon: "disc", color: "#1e2219", songs: [], rule: { from: 2020, to: 2100 } },
+      ],
+    },
+  ];
+}
+
 export function freshSpace(): Space {
   return {
-    v: 2,
+    v: 3,
     title: "Wedding music",
     date: "2027-07-17",
     venue: "Le Plessis-Robinson & Limours",
     people: [],
     songs: [],
     segments: DEFAULT_SEGMENTS.map((s) => ({ ...s, songs: [] })),
+    groups: defaultGroups(),
     banned: [],
     activity: [],
     settings: { country: "fr" },

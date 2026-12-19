@@ -4,9 +4,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Icon } from "./Icon";
 import { Face, Sheet } from "./ui";
 import { EnergyDots, Votes } from "./music";
-import { useActions, useStore } from "@/lib/store";
+import { useActions, useAvoid, useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
-import { ENERGY, LANGS, fmtDur, sectionsOf } from "@/lib/model";
+import { ENERGY, bannedMatch, boards, fmtDur } from "@/lib/model";
 
 /* One details panel for the whole app: any view calls openSong(id). */
 const Ctx = createContext<(id: string) => void>(() => {});
@@ -31,7 +31,8 @@ function SongSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
   useEffect(() => setNote(song?.note ?? ""), [song?.id, song?.note]);
   const t = song?.track;
   const by = space.people.find((p) => p.id === song?.addedBy);
-  const inSegs = new Set(song ? sectionsOf(space, song.id).map((g) => g.id) : []);
+  const avoid = useAvoid();
+  const ban = t ? bannedMatch(space, t) : undefined;
 
   return (
     <Sheet open={!!song} onClose={onClose} title={t?.title ?? ""} subtitle={t ? `${t.artist}${t.album ? ` · ${t.album}` : ""}` : ""}>
@@ -62,17 +63,27 @@ function SongSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
             </div>
           </div>
 
-          <section>
-            <p className="label">Sections</p>
-            <p className="hint !mt-0 mb-2">A song can be in as many as you like. In none, it stays in Unsorted.</p>
-            <div className="flex flex-wrap gap-1.5">
-              {space.segments.map((g) => (
-                <button key={g.id} className="chip !h-9 !text-[14px]" data-on={inSegs.has(g.id)} onClick={() => (inSegs.has(g.id) ? removeFrom(song.id, g.id) : addTo(song.id, g.id))}>
-                  <Icon name={(inSegs.has(g.id) ? "check" : g.icon) as never} size={14} /> {g.name}
-                </button>
-              ))}
-            </div>
-          </section>
+          {ban && (
+            <p className="flex items-center gap-2 rounded-[var(--radius-md)] bg-brick-50 px-3.5 py-2.5 text-[14px] text-brick">
+              <Icon name="ban" size={16} /> On the avoid list{ban.reason ? `: ${ban.reason}` : ""}
+            </p>
+          )}
+          {boards(space).map((b) => (
+            <section key={b.id}>
+              <p className="label">{b.name}</p>
+              {b.kind === "moments" && <p className="hint !mt-0 mb-2">A song can be in as many as you like.</p>}
+              <div className="flex flex-wrap gap-1.5">
+                {b.lists.map((g) => {
+                  const on = g.songs.includes(song.id);
+                  return (
+                    <button key={g.id} className="chip !h-9 !text-[14px]" data-on={on} onClick={() => (on ? removeFrom(song.id, g.id) : addTo(song.id, g.id))}>
+                      {on ? <Icon name="check" size={14} /> : g.color ? <span className="h-2 w-2 rounded-full" style={{ background: g.color }} /> : <Icon name={g.icon as never} size={14} />} {g.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
 
           <div className="grid grid-cols-2 gap-2">
             <button className="press flex items-center gap-2.5 rounded-[var(--radius-md)] bg-white px-3.5 py-3 text-left shadow-[var(--shadow-1)]" aria-pressed={!!song.unsure} onClick={() => patch(song.id, { unsure: !song.unsure })}>
@@ -90,18 +101,6 @@ function SongSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
               </span>
             </button>
           </div>
-
-          <section>
-            <p className="label">Language</p>
-            <div className="flex flex-wrap gap-1.5">
-              {LANGS.map((l) => (
-                <button key={l.id} className="chip !h-9 !text-[14px]" data-on={song.lang === l.id} onClick={() => patch(song.id, { lang: l.id })}>
-                  <span className="h-2 w-2 rounded-full" style={{ background: l.color }} />
-                  {l.short}
-                </button>
-              ))}
-            </div>
-          </section>
 
           <section className="grid grid-cols-2 gap-4">
             <div>
@@ -133,6 +132,11 @@ function SongSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
             <span className="flex-1">
               Added by {by?.name ?? "someone"} · {new Date(song.addedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
             </span>
+            {!ban && (
+              <button className="btn btn-sm btn-ghost" onClick={() => avoid.add({ kind: "artist", artist: t.artist, text: t.artist, artwork: t.artwork })} title="Put this artist on the avoid list">
+                <Icon name="ban" size={15} /> Avoid artist
+              </button>
+            )}
             <button
               className="btn btn-sm text-brick hover:bg-brick-50"
               onClick={() => {

@@ -1,23 +1,24 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Modal } from "./ui";
 import { LangChip, SectionChips, Votes } from "./music";
 import { useActions, useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
-import { UNSORTED, UNSURE, fmtDur, laneName, laneSongs, sectionsOf } from "@/lib/model";
+import { MOMENTS, UNSORTED, UNSURE, bannedMatch, boardById, fmtDur, laneName, laneSongs } from "@/lib/model";
 
 /* Review mode, available from anywhere: startReview(laneId). */
-const Ctx = createContext<(lane: string) => void>(() => {});
+const Ctx = createContext<(lane: string, board?: string) => void>(() => {});
 export const useReview = () => useContext(Ctx);
 
 export function TriageProvider({ children }: { children: ReactNode }) {
-  const [lane, setLane] = useState<string | null>(null);
+  const [st, setSt] = useState<{ lane: string | null; board: string }>({ lane: null, board: MOMENTS });
+  const open = useCallback((lane: string, board?: string) => setSt({ lane, board: board ?? MOMENTS }), []);
   return (
-    <Ctx.Provider value={setLane}>
+    <Ctx.Provider value={open}>
       {children}
-      <Triage lane={lane} onClose={() => setLane(null)} />
+      <Triage lane={st.lane} board={st.board} onClose={() => setSt((x) => ({ ...x, lane: null }))} />
     </Ctx.Provider>
   );
 }
@@ -26,8 +27,9 @@ export function TriageProvider({ children }: { children: ReactNode }) {
  * One song at a time; it starts playing; you decide.
  * Keys: 1-9 add to a section, N not sure, X delete, → skip, space play/pause.
  */
-function Triage({ lane, onClose }: { lane: string | null; onClose: () => void }) {
+function Triage({ lane, board, onClose }: { lane: string | null; board: string; onClose: () => void }) {
   const { space } = useStore();
+  const targets = boardById(space, board).lists;
   const { drop, patch, del } = useActions();
   const player = usePlayer();
   const [ids, setIds] = useState<string[]>([]);
@@ -35,7 +37,7 @@ function Triage({ lane, onClose }: { lane: string | null; onClose: () => void })
   const [done, setDone] = useState(0);
   useEffect(() => {
     if (!lane) return;
-    setIds(laneSongs(space, lane).map((s) => s.id));
+    setIds(laneSongs(space, lane, board).map((s) => s.id));
     setPos(0);
     setDone(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -84,7 +86,7 @@ function Triage({ lane, onClose }: { lane: string | null; onClose: () => void })
     const k = (e: KeyboardEvent) => {
       if (/input|textarea/i.test((e.target as HTMLElement).tagName)) return;
       const n = Number(e.key);
-      if (n >= 1 && n <= Math.min(9, space.segments.length)) into(space.segments[n - 1].id);
+      if (n >= 1 && n <= Math.min(9, targets.length)) into(targets[n - 1].id);
       else if (e.key.toLowerCase() === "n" && lane !== UNSURE) unsure();
       else if (e.key.toLowerCase() === "x") remove();
       else if (e.key === "ArrowRight") next();
@@ -98,7 +100,8 @@ function Triage({ lane, onClose }: { lane: string | null; onClose: () => void })
   });
 
   const left = Math.max(0, ids.length - pos);
-  const inSegs = song ? new Set(sectionsOf(space, song.id).map((g) => g.id)) : new Set<string>();
+  const inSegs = song ? new Set(targets.filter((g) => g.songs.includes(song.id)).map((g) => g.id)) : new Set<string>();
+  const ban = song ? bannedMatch(space, song.track) : undefined;
 
   return (
     <Modal open={!!lane} onClose={onClose} size="lg" bare>
@@ -154,19 +157,20 @@ function Triage({ lane, onClose }: { lane: string | null; onClose: () => void })
                   <SectionChips song={song} max={3} />
                 </div>
                 {song.note && <p className="mt-2 text-[14px] text-ink-2 italic">“{song.note}”</p>}
+                {ban && <p className="mt-2 text-[14px] font-semibold text-brick">On the avoid list{ban.reason ? `: ${ban.reason}` : ""}</p>}
               </div>
             </div>
 
             <p className="eyebrow mt-7 mb-2">{lane === UNSORTED ? "Put it in…" : "Add it to…"}</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {space.segments.map((g, k) => (
+              {targets.map((g, k) => (
                 <button
                   key={g.id}
                   className="press flex items-center gap-2.5 rounded-[var(--radius-md)] bg-white px-3 py-2.5 text-left text-[14.5px] font-medium shadow-[var(--shadow-1)] hover:bg-sage-50 hover:shadow-[var(--shadow-2)] data-[on=true]:bg-sage-100"
                   data-on={inSegs.has(g.id)}
                   onClick={() => into(g.id)}
                 >
-                  <Icon name={(inSegs.has(g.id) ? "check" : g.icon) as never} size={16} className="shrink-0 text-sage-600" />
+                  {inSegs.has(g.id) || !g.color ? <Icon name={(inSegs.has(g.id) ? "check" : g.icon) as never} size={16} className="shrink-0 text-sage-600" /> : <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: g.color }} />}
                   <span className="min-w-0 flex-1 truncate">{g.name}</span>
                   {k < 9 && <kbd className="hidden rounded bg-linen px-1.5 text-[11px] text-ink-3 sm:inline">{k + 1}</kbd>}
                 </button>

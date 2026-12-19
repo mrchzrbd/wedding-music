@@ -3,15 +3,15 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../Icon";
 import { Face, Menu, MenuItem, cx } from "../ui";
-import { Artwork, EnergyDots, LangChip, SectionChips, Votes } from "../music";
+import { Artwork, EnergyDots, LangChip, SectionChips, TagDots, Votes } from "../music";
 import { useOpenSong } from "../SongSheet";
 import { useActions, useStore } from "@/lib/store";
-import { LANGS, fmtDur, score, songMs, type Song } from "@/lib/model";
+import { LANGS, MOMENTS, boardById, fmtDur, listById, mapList, score, songMs, type Song } from "@/lib/model";
 
 type Key = "title" | "artist" | "section" | "lang" | "energy" | "votes" | "length" | "added";
 
 /** The whole library as a database: sort, select, bulk-edit. */
-export function Table({ filter }: { filter?: (s: Song) => boolean }) {
+export function Table({ filter, board = MOMENTS }: { filter?: (s: Song) => boolean; board?: string }) {
   const { space, update } = useStore();
   const { patch, del } = useActions();
   const openSong = useOpenSong();
@@ -47,8 +47,9 @@ export function Table({ filter }: { filter?: (s: Song) => boolean }) {
     return n;
   });
   const ids = [...sel];
-  const bulkAdd = (seg: string) => update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === seg ? { ...g, songs: [...g.songs, ...ids.filter((x) => !g.songs.includes(x))] } : g)) }), `added ${ids.length} songs to ${space.segments.find((g) => g.id === seg)?.name}`);
-  const bulkRemove = (seg: string) => update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === seg ? { ...g, songs: g.songs.filter((x) => !sel.has(x)) } : g)) }));
+  const lists = boardById(space, board).lists;
+  const bulkAdd = (id: string) => update((s) => mapList(s, id, (xs) => [...xs, ...ids.filter((x) => !xs.includes(x))]), `added ${ids.length} songs to ${listById(space, id)?.name}`);
+  const bulkRemove = (id: string) => update((s) => mapList(s, id, (xs) => xs.filter((x) => !sel.has(x))));
   const bulkPatch = (p: Partial<Song>) => update((s) => ({ ...s, songs: s.songs.map((x) => (sel.has(x.id) ? { ...x, ...p } : x)) }));
 
   const Th = ({ k, children, className }: { k: Key; children: React.ReactNode; className?: string }) => (
@@ -66,11 +67,11 @@ export function Table({ filter }: { filter?: (s: Song) => boolean }) {
         <div className="sticky top-[72px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-full bg-ink py-1.5 pr-1.5 pl-4 text-ivory shadow-[var(--shadow-3)]" style={{ animation: "toast-in 240ms var(--ease-out) both" }}>
           <span className="num text-[14px] font-semibold">{sel.size} selected</span>
           <span className="flex-1" />
-          <Menu trigger={(open) => <button className="btn btn-sm bg-white/12 text-ivory hover:bg-white/20" onClick={open}>Add to section</button>}>
-            {(close) => space.segments.map((g) => <MenuItem key={g.id} icon={g.icon as never} onClick={() => (bulkAdd(g.id), close())}>{g.name}</MenuItem>)}
+          <Menu trigger={(open) => <button className="btn btn-sm bg-white/12 text-ivory hover:bg-white/20" onClick={open}>Add to…</button>}>
+            {(close) => lists.map((g) => <MenuItem key={g.id} icon={g.icon as never} onClick={() => (bulkAdd(g.id), close())}>{g.name}</MenuItem>)}
           </Menu>
           <Menu trigger={(open) => <button className="btn btn-sm bg-white/12 text-ivory hover:bg-white/20" onClick={open}>Remove from</button>}>
-            {(close) => space.segments.map((g) => <MenuItem key={g.id} icon={g.icon as never} onClick={() => (bulkRemove(g.id), close())}>{g.name}</MenuItem>)}
+            {(close) => lists.map((g) => <MenuItem key={g.id} icon={g.icon as never} onClick={() => (bulkRemove(g.id), close())}>{g.name}</MenuItem>)}
           </Menu>
           <Menu trigger={(open) => <button className="btn btn-sm bg-white/12 text-ivory hover:bg-white/20" onClick={open}>Language</button>}>
             {(close) => LANGS.map((l) => <MenuItem key={l.id} onClick={() => (bulkPatch({ lang: l.id }), close())}>{l.label}</MenuItem>)}
@@ -88,7 +89,8 @@ export function Table({ filter }: { filter?: (s: Song) => boolean }) {
               <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} className="h-4 w-4 accent-[var(--color-sage-600)]" /></th>
               <th className="w-12" />
               <Th k="title">Song</Th>
-              <Th k="section">Sections</Th>
+              <Th k="section">Moments</Th>
+              <th className="px-2 py-2.5 text-left font-semibold">Tags</th>
               <Th k="lang">Language</Th>
               <Th k="energy">Energy</Th>
               <th className="px-2 py-2.5 text-left font-semibold">Not sure</th>
@@ -111,6 +113,7 @@ export function Table({ filter }: { filter?: (s: Song) => boolean }) {
                     </button>
                   </td>
                   <td className="max-w-[220px] px-2"><span className="flex flex-wrap gap-1"><SectionChips song={s} max={3} /></span></td>
+                  <td className="max-w-[220px] px-2"><TagDots song={s} /></td>
                   <td className="px-2"><LangChip lang={s.lang} small onChange={(l) => patch(s.id, { lang: l })} /></td>
                   <td className="px-2"><EnergyDots value={s.energy} onChange={(v) => patch(s.id, { energy: v })} /></td>
                   <td className="px-2"><input type="checkbox" checked={!!s.unsure} onChange={() => patch(s.id, { unsure: !s.unsure })} aria-label="Not sure" className="h-4 w-4 accent-[var(--color-ochre)]" /></td>
@@ -121,7 +124,7 @@ export function Table({ filter }: { filter?: (s: Song) => boolean }) {
               );
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={10} className="py-12 text-center text-ink-3">No songs match.</td></tr>
+              <tr><td colSpan={11} className="py-12 text-center text-ink-3">No songs match.</td></tr>
             )}
           </tbody>
         </table>

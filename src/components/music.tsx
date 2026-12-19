@@ -3,10 +3,10 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Face, Menu, MenuItem, cx } from "./ui";
-import { useActions, useStore } from "@/lib/store";
+import { useActions, useAvoid, useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
 import { guessLang } from "@/lib/lang";
-import { ENERGY, LANG, LANGS, UNSORTED, UNSURE, bannedMatch, findDuplicate, fmtDur, laneName, lanes, score, sectionsOf, uid, type Lang, type Song, type Track } from "@/lib/model";
+import { ENERGY, LANG, LANGS, MOMENTS, UNSORTED, UNSURE, autoPlace, bannedMatch, boardById, boardOfList, findDuplicate, fmtDur, laneName, lanes, listById, mapList, score, sectionsOf, tagsOf, uid, type Lang, type Song, type Track } from "@/lib/model";
 
 /* ------------------------------------------------------------------ */
 export function Artwork({ track, size = 48, className, queue, label }: { track: Track; size?: number; className?: string; queue?: Track[]; label?: string }) {
@@ -144,19 +144,20 @@ export function Votes({ song, compact }: { song: Song; compact?: boolean }) {
 export function useAddTrack() {
   const { space, update, me, toast } = useStore();
   const { del } = useActions();
-  return async (track: Track, lane: string = UNSORTED, opts?: { lang?: Lang }) => {
+  return async (track: Track, lane: string = UNSORTED, opts?: { lang?: Lang; quiet?: boolean }) => {
     if (!me) return null;
     const dup = findDuplicate(space, track);
+    const target = listById(space, lane);
     if (dup) {
-      // already in the library: just put it in this section too
-      if (lane !== UNSORTED && lane !== UNSURE && !sectionsOf(space, dup.id).some((g) => g.id === lane)) {
-        update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === lane ? { ...g, songs: [...g.songs, dup.id] } : g)) }), `added “${dup.track.title}” to ${laneName(space, lane)}`, dup.id);
-        toast(`Also added to ${laneName(space, lane)}`, { tone: "success" });
+      // already in the library: just put it in this list too
+      if (target && !target.songs.includes(dup.id)) {
+        update((s) => mapList(s, lane, (xs) => [...xs, dup.id]), `added “${dup.track.title}” to ${target.name}`, dup.id);
+        toast(`Also added to ${target.name}`, { tone: "success" });
       } else toast("Already in the library", { tone: "error" });
       return dup;
     }
     const ban = bannedMatch(space, track);
-    if (ban) toast(`Heads up: “${ban.text}” is on the do-not-play list`, { tone: "error" });
+    if (ban) toast(`Heads up: ${ban.kind === "artist" ? `${ban.artist ?? ban.text} is` : `“${ban.title ?? ban.text}” is`} on the avoid list`, { tone: "error" });
     let t = track;
     if (!t.appleId) {
       // a suggestion from Deezer: find the Apple Music version so links work
@@ -167,35 +168,38 @@ export function useAddTrack() {
         /* keep the Deezer copy */
       }
     }
-    const seg = space.segments.find((g) => g.id === lane);
+    const seg = target?.seg;
+    const lang = target?.cat?.rule?.lang ?? opts?.lang ?? guessLang(t);
     const song: Song = {
       id: uid(),
       track: t,
-      lang: opts?.lang ?? guessLang(t),
+      lang,
       energy: seg ? Math.round((seg.energy[0] + seg.energy[1]) / 2) : 3,
       addedBy: me.id,
       addedAt: Date.now(),
       votes: { [me.id]: 1 },
       unsure: lane === UNSURE || undefined,
     };
+    // sorted straight onto the Language, Genre and Decade boards
+    const auto = autoPlace(space, song, target?.board);
     update(
-      (s) => ({ ...s, songs: [...s.songs, song], segments: s.segments.map((g) => (g.id === lane ? { ...g, songs: [...g.songs, song.id] } : g)) }),
-      `added “${t.title}”${seg ? ` to ${seg.name}` : ""}`,
+      (s) => [lane, ...auto].reduce((n, id) => (listById(n, id) ? mapList(n, id, (xs) => [...xs, song.id]) : n), { ...s, songs: [...s.songs, song] }),
+      `added “${t.title}”${target ? ` to ${target.name}` : ""}`,
       song.id,
     );
-    toast(`Added to ${laneName(space, lane)}`, { tone: "success", action: { label: "Undo", run: () => del(song.id) } });
+    if (!opts?.quiet) toast(`Added to ${laneName(space, lane)}`, { tone: "success", action: { label: "Undo", run: () => del(song.id) } });
     return song;
   };
 }
 
 /** "+ Add" with a section picker (or straight into `lane`). */
-export function AddButton({ track, lang, lane, compact }: { track: Track; lang?: Lang; lane?: string; compact?: boolean }) {
+export function AddButton({ track, lang, lane, compact, board = MOMENTS }: { track: Track; lang?: Lang; lane?: string; compact?: boolean; board?: string }) {
   const { space, me } = useStore();
   const add = useAddTrack();
   const [busy, setBusy] = useState(false);
   const dup = findDuplicate(space, track);
   if (!me) return null;
-  const inLane = dup && lane && (lane === UNSORTED ? !sectionsOf(space, dup.id).length : lane === UNSURE ? dup.unsure : sectionsOf(space, dup.id).some((g) => g.id === lane));
+  const inLane = dup && lane && (lane === UNSORTED ? true : lane === UNSURE ? dup.unsure : !!listById(space, lane)?.songs.includes(dup.id));
   if (dup && (!lane || inLane)) {
     const where = sectionsOf(space, dup.id).map((g) => g.name);
     return (
@@ -228,7 +232,7 @@ export function AddButton({ track, lang, lane, compact }: { track: Track; lang?:
     >
       {(close) => (
         <div className="max-h-[55vh] overflow-y-auto">
-          {lanes(space).map((l, k) => (
+          {lanes(space, board).map((l, k) => (
             <div key={l.id} className={k === 2 ? "mt-1 border-t border-line pt-1" : ""}>
               <MenuItem icon={l.icon as never} onClick={() => (close(), go(l.id))}>
                 {l.name}
@@ -243,6 +247,8 @@ export function AddButton({ track, lang, lane, compact }: { track: Track; lang?:
 
 /** A found song (search, chart, suggestion). */
 export function TrackLine({ track, queue, right, sub, lang }: { track: Track; queue?: Track[]; right?: ReactNode; sub?: ReactNode; lang?: Lang }) {
+  const { space } = useStore();
+  const ban = bannedMatch(space, track);
   return (
     <div className="flex items-center gap-3 rounded-[var(--radius-md)] px-2 py-2 hover:bg-white/70">
       <Artwork track={track} queue={queue} />
@@ -256,6 +262,11 @@ export function TrackLine({ track, queue, right, sub, lang }: { track: Track; qu
           {track.year ? ` · ${track.year}` : ""}
           {track.durationMs ? ` · ${fmtDur(track.durationMs)}` : ""}
         </p>
+        {ban && (
+          <p className="mt-0.5 flex items-center gap-1 text-[12.5px] font-semibold text-brick" title={ban.reason}>
+            <Icon name="ban" size={12} /> On the avoid list{ban.kind === "artist" ? " (artist)" : ""}
+          </p>
+        )}
         {sub}
       </div>
       {lang && (
@@ -307,11 +318,30 @@ export function SectionChips({ song, except, max = 2 }: { song: Song; except?: s
   );
 }
 
-/** The everyday menu for a song. `lane` is where it is being shown. */
-export function SongMenu({ song, lane, onOpen }: { song: Song; lane?: string; onOpen?: () => void }) {
+/** Genre, decade and custom tags as small coloured labels (language has its own chip). */
+export function TagDots({ song, skip = "language", max = 3 }: { song: Song; skip?: string; max?: number }) {
   const { space } = useStore();
+  const tags = tagsOf(space, song.id).filter((t) => t.kind !== skip);
+  if (!tags.length) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap gap-1">
+      {tags.slice(0, max).map((t) => (
+        <span key={t.id} className="inline-flex h-5 items-center gap-1 rounded-full bg-white px-1.5 text-[11px] font-medium text-ink-2 ring-1 ring-line" title={t.board}>
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.color }} />
+          {t.name}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The everyday menu for a song. `lane` is where it is being shown. */
+export function SongMenu({ song, lane, onOpen, board }: { song: Song; lane?: string; onOpen?: () => void; board?: string }) {
+  const { space } = useStore();
+  const b = boardById(space, board ?? (lane && lane !== UNSORTED && lane !== UNSURE ? boardOfList(space, lane) : MOMENTS));
   const { addTo, removeFrom, del, patch } = useActions();
-  const inSegs = new Set(sectionsOf(space, song.id).map((g) => g.id));
+  const avoid = useAvoid();
+  const inSegs = new Set(b.lists.filter((g) => g.songs.includes(song.id)).map((g) => g.id));
   return (
     <Menu
       trigger={(open) => (
@@ -334,8 +364,8 @@ export function SongMenu({ song, lane, onOpen }: { song: Song; lane?: string; on
             Must play
           </MenuItem>
           <div className="my-1 border-t border-line pt-1">
-            <p className="eyebrow px-3.5 pt-1 pb-1 !text-[11px]">In sections (tap to toggle)</p>
-            {space.segments.map((g) => (
+            <p className="eyebrow px-3.5 pt-1 pb-1 !text-[11px]">{b.name} (tap to toggle)</p>
+            {b.lists.map((g) => (
               <MenuItem key={g.id} icon={g.icon as never} on={inSegs.has(g.id)} onClick={() => (inSegs.has(g.id) ? removeFrom(song.id, g.id) : addTo(song.id, g.id))}>
                 {g.name}
               </MenuItem>
@@ -351,6 +381,9 @@ export function SongMenu({ song, lane, onOpen }: { song: Song; lane?: string; on
               Remove from {laneName(space, lane)}
             </MenuItem>
           )}
+          <MenuItem icon="ban" onClick={() => (avoid.add({ kind: "artist", artist: song.track.artist, text: song.track.artist, artwork: song.track.artwork }), close())}>
+            Avoid this artist
+          </MenuItem>
           <MenuItem icon="trash" danger onClick={() => (del(song.id), close())}>
             Delete from library
           </MenuItem>

@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { freshSpace } from "./defaults";
-import { UNSORTED, UNSURE, laneName, uid, type Person, type Song, type Space } from "./model";
+import { defaultGroups, freshSpace } from "./defaults";
+import { UNSORTED, UNSURE, autoPlace, laneName, listById, mapAllLists, mapList, uid, type Banned, type Person, type Song, type Space } from "./model";
 
 /**
  * One shared JSON document, synced through /api/space with a revision number.
@@ -195,11 +195,12 @@ function safe(f: Mutation, s: Space) {
 function migrate(raw: any): Space {
   const base = freshSpace();
   if (!raw || typeof raw !== "object") return base;
-  if (raw.v === 2) return { ...base, ...raw, settings: { ...base.settings, ...(raw.settings ?? {}) } } as Space;
+  if (raw.v === 3) return { ...base, ...raw, groups: raw.groups ?? base.groups, settings: { ...base.settings, ...(raw.settings ?? {}) } } as Space;
+  if (raw.v === 2) return withGroups({ ...base, ...raw, v: 3, settings: { ...base.settings, ...(raw.settings ?? {}) } } as Space);
   // v1 had one "item" per song with a single segment; turn it into a library + playlists
   const items: any[] = Array.isArray(raw.items) ? raw.items : [];
   const segs: any[] = Array.isArray(raw.segments) && raw.segments.length ? raw.segments : base.segments;
-  return {
+  return withGroups({
     ...base,
     title: raw.title ?? base.title,
     date: raw.date ?? base.date,
@@ -209,7 +210,14 @@ function migrate(raw: any): Space {
     segments: segs.map((g) => ({ ...g, songs: items.filter((i) => i.segment === g.id).map((i) => i.id) })),
     banned: raw.banned ?? [],
     activity: raw.activity ?? [],
-  };
+  });
+}
+
+/** Older libraries had no Language/Genre/Decade boards: build them and sort every song in. */
+function withGroups(s: Space): Space {
+  let n: Space = { ...s, groups: defaultGroups() };
+  for (const song of n.songs) for (const id of autoPlace(n, song)) n = mapList(n, id, (xs) => [...xs, song.id]);
+  return n;
 }
 
 export function useStore() {
@@ -224,44 +232,51 @@ export function useActions() {
   return useMemo(() => {
     const name = (id: string) => laneName(space, id);
     const patch = (id: string, p: Partial<Song>, activity?: string) =>
-      update((s) => ({ ...s, songs: s.songs.map((x) => (x.id === id ? { ...x, ...p } : x)) }), activity, id);
-    const addTo = (id: string, seg: string, before?: string) =>
-      update((s) => ({
-        ...s,
-        segments: s.segments.map((g) => {
-          if (g.id !== seg) return g;
-          const rest = g.songs.filter((x) => x !== id);
-          const at = before ? rest.indexOf(before) : -1;
-          return { ...g, songs: at >= 0 ? [...rest.slice(0, at), id, ...rest.slice(at)] : [...rest, id] };
-        }),
-      }));
-    const removeFrom = (id: string, seg: string) =>
-      update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === seg ? { ...g, songs: g.songs.filter((x) => x !== id) } : g)) }));
+      update((s) => {
+        let n: Space = { ...s, songs: s.songs.map((x) => (x.id === id ? { ...x, ...p } : x)) };
+        // changing the language moves the song on the Languages board too
+        if (p.lang)
+          n = { ...n, groups: n.groups.map((b) => (b.kind !== "language" ? b : { ...b, cats: b.cats.map((c) => (!c.rule?.lang ? c : c.rule.lang === p.lang ? (c.songs.includes(id) ? c : { ...c, songs: [...c.songs, id] }) : { ...c, songs: c.songs.filter((x) => x !== id) })) })) };
+        return n;
+      }, activity, id);
+    const insert = (xs: string[], id: string, before?: string) => {
+      const rest = xs.filter((x) => x !== id);
+      const at = before ? rest.indexOf(before) : -1;
+      return at >= 0 ? [...rest.slice(0, at), id, ...rest.slice(at)] : [...rest, id];
+    };
+    /** Putting a song in a language category also changes its language. */
+    const langOf = (s: Space, listId: string) => listById(s, listId)?.cat?.rule?.lang;
+    const addTo = (id: string, list: string, before?: string) =>
+      update((s) => {
+        const n = mapList(s, list, (xs) => insert(xs, id, before));
+        const l = langOf(s, list);
+        return l ? { ...n, songs: n.songs.map((x) => (x.id === id ? { ...x, lang: l } : x)) } : n;
+      });
+    const removeFrom = (id: string, list: string) => update((s) => mapList(s, list, (xs) => xs.filter((x) => x !== id)));
     const del = (id: string) => {
       const song = space.songs.find((x) => x.id === id);
       if (!song) return;
-      const where = space.segments.filter((g) => g.songs.includes(id)).map((g) => [g.id, g.songs.indexOf(id)] as const);
-      update((s) => ({ ...s, songs: s.songs.filter((x) => x.id !== id), segments: s.segments.map((g) => ({ ...g, songs: g.songs.filter((x) => x !== id) })) }), `removed “${song.track.title}”`);
+      const where: [string, number][] = [];
+      mapAllLists(space, (xs, lid) => (xs.includes(id) && where.push([lid, xs.indexOf(id)]), xs));
+      update((s) => mapAllLists({ ...s, songs: s.songs.filter((x) => x.id !== id) }, (xs) => xs.filter((x) => x !== id)), `removed “${song.track.title}”`);
       toast(`Removed “${song.track.title}”`, {
         action: {
           label: "Undo",
           run: () =>
-            update((s) => ({
-              ...s,
-              songs: s.songs.some((x) => x.id === id) ? s.songs : [...s.songs, song],
-              segments: s.segments.map((g) => {
-                const w = where.find(([gid]) => gid === g.id);
-                if (!w || g.songs.includes(id)) return g;
-                return { ...g, songs: [...g.songs.slice(0, w[1]), id, ...g.songs.slice(w[1])] };
+            update((s) =>
+              mapAllLists({ ...s, songs: s.songs.some((x) => x.id === id) ? s.songs : [...s.songs, song] }, (xs, lid) => {
+                const w = where.find(([g]) => g === lid);
+                if (!w || xs.includes(id)) return xs;
+                return [...xs.slice(0, w[1]), id, ...xs.slice(w[1])];
               }),
-            })),
+            ),
         },
       });
     };
     /**
-     * Drop a song onto a lane, the way the board and the review mode do it:
-     * Unsorted takes it out of `from`; Not sure flags it; a section adds it
-     * (and moves it out of `from` when it came from another section).
+     * Drop a song onto a lane, the way the boards and the review mode do it:
+     * Unsorted takes it out of `from`; Not sure flags it; a list adds it
+     * (and moves it out of `from` when it came from another list).
      */
     const drop = (id: string, to: string, from?: string, before?: string) => {
       const song = space.songs.find((x) => x.id === id);
@@ -272,24 +287,17 @@ export function useActions() {
         return;
       }
       update(
-        (s) => ({
-          ...s,
-          songs: from === UNSURE ? s.songs.map((x) => (x.id === id ? { ...x, unsure: false } : x)) : s.songs,
-          segments: s.segments.map((g) => {
-            if (g.id === to) {
-              const rest = g.songs.filter((x) => x !== id);
-              const at = before ? rest.indexOf(before) : -1;
-              return { ...g, songs: at >= 0 ? [...rest.slice(0, at), id, ...rest.slice(at)] : [...rest, id] };
-            }
-            if (from && g.id === from && from !== to) return { ...g, songs: g.songs.filter((x) => x !== id) };
-            return g;
-          }),
-        }),
+        (s) => {
+          let n = mapList(s, to, (xs) => insert(xs, id, before));
+          if (from && from !== to && from !== UNSORTED && from !== UNSURE) n = mapList(n, from, (xs) => xs.filter((x) => x !== id));
+          const l = langOf(s, to);
+          return { ...n, songs: n.songs.map((x) => (x.id !== id ? x : { ...x, unsure: from === UNSURE ? false : x.unsure, lang: l ?? x.lang })) };
+        },
         from === to ? undefined : `put “${song.track.title}” in ${name(to)}`,
         id,
       );
     };
-    const reorder = (seg: string, ids: string[]) => update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === seg ? { ...g, songs: ids.filter((x) => s.songs.some((y) => y.id === x)) } : g)) }));
+    const reorder = (list: string, ids: string[]) => update((s) => mapList(s, list, () => ids.filter((x) => s.songs.some((y) => y.id === x))));
     const vote = (id: string, v: 1 | -1 | 0) =>
       update((s) => ({
         ...s,
@@ -303,4 +311,19 @@ export function useActions() {
       }));
     return { patch, addTo, removeFrom, del, drop, reorder, vote };
   }, [update, me, toast, space]);
+}
+
+/** The avoid list: artists and songs nobody wants to hear. */
+export function useAvoid() {
+  const { update, me, toast } = useStore();
+  return useMemo(() => {
+    const add = (b: Omit<Banned, "id" | "by" | "at">) => {
+      const item: Banned = { ...b, id: uid(), by: me?.id ?? "someone", at: Date.now() };
+      update((s) => ({ ...s, banned: [item, ...s.banned] }), `added ${b.kind === "artist" ? b.artist : `“${b.title ?? b.text}”`} to the avoid list`);
+      toast(`${b.kind === "artist" ? b.artist : `“${b.title ?? b.text}”`} is on the avoid list`, { action: { label: "Undo", run: () => update((s) => ({ ...s, banned: s.banned.filter((x) => x.id !== item.id) })) } });
+    };
+    const patch = (id: string, p: Partial<Banned>) => update((s) => ({ ...s, banned: s.banned.map((x) => (x.id === id ? { ...x, ...p } : x)) }));
+    const remove = (id: string) => update((s) => ({ ...s, banned: s.banned.filter((x) => x.id !== id) }));
+    return { add, patch, remove };
+  }, [update, me, toast]);
 }

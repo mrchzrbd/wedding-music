@@ -14,18 +14,19 @@ import { useOpenSong } from "../SongSheet";
 import { useReview } from "../Triage";
 import { useActions, useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
-import { fmtMin, langMix, lanes, laneSongs, totalMs, type Song, type Track } from "@/lib/model";
+import { MOMENTS, UNSORTED, UNSURE, boardById, boardOfList, fmtMin, langMix, lanes, laneSongs, totalMs, type Song, type Track } from "@/lib/model";
 
 /** A section (or Unsorted / Not sure) as a playlist. */
-export function Playlist({ lane, compact, filter }: { lane: string; compact?: boolean; filter?: (s: Song) => boolean }) {
+export function Playlist({ lane, compact, filter, board: b }: { lane: string; compact?: boolean; filter?: (s: Song) => boolean; board?: string }) {
   const { space } = useStore();
   const { reorder } = useActions();
   const search = useSearch();
   const player = usePlayer();
   const openSong = useOpenSong();
   const review = useReview();
-  const info = lanes(space).find((l) => l.id === lane);
-  const all = useMemo(() => laneSongs(space, lane), [space, lane]);
+  const board = b ?? (lane === UNSORTED || lane === UNSURE ? MOMENTS : boardOfList(space, lane));
+  const info = lanes(space, board).find((l) => l.id === lane);
+  const all = useMemo(() => laneSongs(space, lane, board), [space, lane, board]);
   const songs = filter ? all.filter(filter) : all;
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -55,7 +56,7 @@ export function Playlist({ lane, compact, filter }: { lane: string; compact?: bo
           </span>
         )}
         <div className="min-w-0 flex-1">
-          {!compact && <p className="eyebrow">{isSection ? "Section" : "Bucket"}</p>}
+          {!compact && <p className="eyebrow">{boardById(space, board).name}{isSection ? "" : " · to do"}</p>}
           <h1 className={cx("display leading-tight", compact ? "text-[26px]" : "text-[34px] md:text-[42px]")}>{info.name}</h1>
           <p className="mt-0.5 text-[15px] text-ink-2">
             <span className="num">
@@ -83,7 +84,7 @@ export function Playlist({ lane, compact, filter }: { lane: string; compact?: bo
             <Icon name="play" size={14} className="fill-current" /> Play
           </button>
           {songs.length > 0 && (
-            <button className={cx("btn btn-sm", info.kind === "section" ? "btn-secondary" : "btn-primary")} onClick={() => review(lane)}>
+            <button className={cx("btn btn-sm", info.kind === "section" ? "btn-secondary" : "btn-primary")} onClick={() => review(lane, board)}>
               <Icon name="sliders" size={15} /> Review one by one
             </button>
           )}
