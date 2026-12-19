@@ -16,8 +16,8 @@ export default function PlaylistPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-3 flex items-center gap-2 text-[14px] text-ink-3">
-        <Link href="/library" className="inline-flex items-center gap-1 hover:text-ink">
-          <Icon name="chevronLeft" size={16} /> Library
+        <Link href="/" className="inline-flex items-center gap-1 hover:text-ink">
+          <Icon name="chevronLeft" size={16} /> Board
         </Link>
         <span className="flex-1" />
         {prev && (

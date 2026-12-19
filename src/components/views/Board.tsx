@@ -4,9 +4,11 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, cl
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon, type IconName } from "../Icon";
-import { Bar, cx } from "../ui";
+import { Bar, Menu, MenuItem, Modal, cx } from "../ui";
+import { InlineName, SectionDetails, useSections } from "../SectionTools";
 import { Artwork, SectionChips, SongMenu } from "../music";
 import { useSearch } from "../Shell";
 import { useOpenSong } from "../SongSheet";
@@ -25,6 +27,9 @@ export function Board({ filter }: { filter?: (s: Song) => boolean }) {
   const { space } = useStore();
   const { drop, reorder } = useActions();
   const [active, setActive] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
+  const [del, setDel] = useState<string | null>(null);
+  const sections = useSections();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
@@ -51,51 +56,99 @@ export function Board({ filter }: { filter?: (s: Song) => boolean }) {
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setActive(null)}>
-      <div className="scroll-x snap-x -mx-4 flex gap-3 px-4 pb-4 md:-mx-6 md:px-6">
+      <div className="scroll-x snap-x md:snap-none -mx-4 flex scroll-px-4 gap-3 px-4 pb-4 md:-mx-6 md:scroll-px-6 md:px-6">
         {all.map((l) => (
-          <Column key={l.id} lane={l} filter={filter} />
+          <Column key={l.id} lane={l} filter={filter} onDetails={setDetails} onDelete={setDel} />
         ))}
+        <AddColumn />
       </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}>{activeSong ? <Card song={activeSong} lane={parse(active!).lane} overlay /> : null}</DragOverlay>
+      <SectionDetails id={details} onClose={() => setDetails(null)} />
+      <Modal
+        open={!!del}
+        onClose={() => setDel(null)}
+        title={`Delete “${space.segments.find((g) => g.id === del)?.name}”?`}
+        size="sm"
+        footer={
+          <>
+            <button className="btn btn-secondary" onClick={() => setDel(null)}>Cancel</button>
+            <button className="btn btn-danger" onClick={() => { if (del) sections.remove(del); setDel(null); }}>Delete section</button>
+          </>
+        }
+      >
+        <p className="text-[15px] text-ink-2">Its songs stay in the library. Any that aren&apos;t in another section go back to Unsorted.</p>
+      </Modal>
       <p className="mt-1 text-[13px] text-ink-3">
-        Drag a song onto a section to file it (from another section it moves). Drop on Not sure to flag it, or on Unsorted to take it out. To keep a song in two sections, use its ··· menu.
+        Drag songs between columns (from another section it moves; to keep it in both, use its ··· menu). Click a section's name to rename it, its time to change times and minutes, and ··· for everything else.
       </p>
     </DndContext>
   );
 }
 
-function Column({ lane, filter }: { lane: Lane; filter?: (s: Song) => boolean }) {
+function Column({ lane, filter, onDetails, onDelete }: { lane: Lane; filter?: (s: Song) => boolean; onDetails: (id: string) => void; onDelete: (id: string) => void }) {
   const { space } = useStore();
   const search = useSearch();
   const review = useReview();
+  const router = useRouter();
+  const sections = useSections();
   const { setNodeRef, isOver } = useDroppable({ id: "col" + SEP + lane.id });
   const all = laneSongs(space, lane.id);
   const songs = filter ? all.filter(filter) : all;
   const ms = totalMs(all);
-  const target = (lane.seg?.minutes ?? 0) * 60_000;
+  const seg = lane.seg;
+  const target = (seg?.minutes ?? 0) * 60_000;
   const bucket = lane.kind !== "section";
   return (
     <section
       ref={setNodeRef}
       className={cx(
-        "snap-start flex max-h-[calc(100svh-260px)] min-h-[320px] w-[290px] shrink-0 flex-col rounded-[var(--radius-lg)] transition-colors md:w-[300px]",
+        "snap-start flex max-h-[calc(100svh-250px)] min-h-[320px] w-[290px] shrink-0 flex-col rounded-[var(--radius-lg)] transition-colors md:w-[300px]",
         lane.kind === "unsorted" ? "bg-ink/[.06]" : lane.kind === "unsure" ? "bg-ochre-50" : "bg-sand/50",
         isOver && "ring-2 ring-sage-500",
       )}
     >
       <header className="px-3 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          <Icon name={lane.icon as IconName} size={16} className={lane.kind === "unsure" ? "text-ochre" : "text-ink-3"} />
-          <Link href={`/p/${lane.id}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">
-            {lane.name}
-          </Link>
+        <div className="flex items-center gap-1.5">
+          {seg ? (
+            <button className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-white/70 hover:text-ink" onClick={() => onDetails(seg.id)} aria-label="Section settings">
+              <Icon name={lane.icon as IconName} size={16} />
+            </button>
+          ) : (
+            <Icon name={lane.icon as IconName} size={16} className={cx("mx-1.5 shrink-0", lane.kind === "unsure" ? "text-ochre" : "text-ink-3")} />
+          )}
+          <span className="flex min-w-0 flex-1">
+            {seg ? <InlineName value={seg.name} onSave={(v) => sections.patch(seg.id, { name: v })} className="font-semibold" /> : <span className="truncate font-semibold">{lane.name}</span>}
+          </span>
           <span className="num rounded-full bg-white/80 px-2 text-[12px] font-bold text-ink-2">{all.length}</span>
           <button className="icon-btn h-8 w-8" onClick={() => search.open(lane.id)} aria-label={`Add songs to ${lane.name}`}>
             <Icon name="plus" size={16} />
           </button>
+          <Menu trigger={(open) => <button className="icon-btn -mr-1 h-8 w-8" onClick={open} aria-label={`${lane.name} options`}><Icon name="dots" size={16} /></button>}>
+            {(close) => (
+              <>
+                <MenuItem icon="list" onClick={() => (close(), router.push(`/p/${lane.id}`))}>Open as playlist</MenuItem>
+                {all.length > 0 && <MenuItem icon="sliders" onClick={() => (close(), review(lane.id))}>Review one by one</MenuItem>}
+                {seg && (
+                  <>
+                    <MenuItem icon="settings" onClick={() => (close(), onDetails(seg.id))}>Time, minutes, icon, vibe…</MenuItem>
+                    <MenuItem icon="chevronLeft" onClick={() => (close(), sections.move(seg.id, -1))}>Move left</MenuItem>
+                    <MenuItem icon="chevronRight" onClick={() => (close(), sections.move(seg.id, 1))}>Move right</MenuItem>
+                    <MenuItem icon="plus" onClick={() => (close(), sections.add("New section", seg.id))}>Add a section after</MenuItem>
+                    <MenuItem icon="trash" danger onClick={() => (close(), onDelete(seg.id))}>Delete section</MenuItem>
+                  </>
+                )}
+              </>
+            )}
+          </Menu>
         </div>
-        <div className="mt-1 flex items-center gap-2 text-[12px] text-ink-3">
-          <span className="num">{fmtMin(ms / 60_000)}{target ? ` / ${fmtMin(target / 60_000)}` : ""}</span>
+        <div className="mt-1 flex items-center gap-2 pl-1 text-[12px] text-ink-3">
+          {seg ? (
+            <button className="num rounded px-0.5 hover:bg-white/70 hover:text-ink" onClick={() => onDetails(seg.id)} title="Change time and minutes">
+              {seg.start} · {fmtMin(ms / 60_000)} / {fmtMin(seg.minutes)}
+            </button>
+          ) : (
+            <span className="num">{fmtMin(ms / 60_000)}</span>
+          )}
           {target > 0 && <Bar value={ms / target} className="flex-1" tone={ms > target * 1.15 ? "clay" : "sage"} />}
           {bucket && all.length > 0 && (
             <button className="ml-auto font-semibold text-ink-2 underline-offset-2 hover:underline" onClick={() => review(lane.id)}>
@@ -113,6 +166,37 @@ function Column({ lane, filter }: { lane: Lane; filter?: (s: Song) => boolean })
         </ol>
       </SortableContext>
     </section>
+  );
+}
+
+function AddColumn() {
+  const sections = useSections();
+  const [name, setName] = useState("");
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="w-[260px] shrink-0">
+      {open ? (
+        <form
+          className="rounded-[var(--radius-lg)] bg-sand/50 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            sections.add(name.trim());
+            setName("");
+          }}
+        >
+          <input autoFocus className="field !h-10" value={name} onChange={(e) => setName(e.target.value)} placeholder="Section name, e.g. Henna night" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} />
+          <div className="mt-2 flex gap-2">
+            <button className="btn btn-primary btn-sm" disabled={!name.trim()}>Add section</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>Done</button>
+          </div>
+        </form>
+      ) : (
+        <button onClick={() => setOpen(true)} className="flex h-14 w-full items-center justify-center gap-2 rounded-[var(--radius-lg)] border-2 border-dashed border-line text-[14.5px] font-medium text-ink-3 transition-colors hover:border-sage-400 hover:text-sage-700">
+          <Icon name="plus" size={18} /> Add a section
+        </button>
+      )}
+    </div>
   );
 }
 
