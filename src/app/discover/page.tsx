@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/skeleton";
 import { useSearch } from "@/components/Shell";
 import { useStore } from "@/lib/store";
 import { CHARTS, STARTERS } from "@/lib/defaults";
-import { LANG, LANGS, type Lang, type Track } from "@/lib/model";
+import { LANG, LANGS, laneSongs, type Lang, type Track } from "@/lib/model";
 
 type Tab = "foryou" | "charts" | "ideas";
 
@@ -44,7 +44,7 @@ function ForYou() {
   const { space } = useStore();
   const [seg, setSeg] = useState<string>("all");
   const [lang, setLang] = useState<Lang | "all">("all");
-  const items = useMemo(() => space.items.filter((i) => (seg === "all" || i.segment === seg) && (lang === "all" || i.lang === lang)), [space.items, seg, lang]);
+  const items = useMemo(() => (seg === "all" ? space.songs : laneSongs(space, seg)).filter((i) => lang === "all" || i.lang === lang), [space, seg, lang]);
   return (
     <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
       <aside className="grid min-w-0 content-start gap-5">
@@ -52,12 +52,12 @@ function ForYou() {
           <p className="eyebrow mb-2">Grow from</p>
           <div className="flex flex-wrap gap-1.5 lg:flex-col lg:items-stretch">
             <button className="chip !justify-start" data-on={seg === "all"} onClick={() => setSeg("all")}>
-              The whole plan
+              The whole library
             </button>
             {space.segments.map((s) => (
               <button key={s.id} className="chip !justify-start" data-on={seg === s.id} onClick={() => setSeg(s.id)}>
                 {s.name}
-                <span className="num ml-auto pl-2 text-[12px] opacity-60">{space.items.filter((i) => i.segment === s.id).length}</span>
+                <span className="num ml-auto pl-2 text-[12px] opacity-60">{s.songs.length}</span>
               </button>
             ))}
           </div>
@@ -78,7 +78,7 @@ function ForYou() {
         </div>
       </aside>
       <section className="min-w-0">
-        <SuggestionList key={seg + lang} items={items} segment={seg === "all" ? undefined : seg} empty="Add a few songs you love (in this moment or language) and suggestions will grow from them." />
+        <SuggestionList key={seg + lang} items={items} lane={seg === "all" ? undefined : seg} empty="Add a few songs you love (in this moment or language) and suggestions will grow from them." />
       </section>
     </div>
   );

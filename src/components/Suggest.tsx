@@ -5,20 +5,20 @@ import { Icon } from "./Icon";
 import { AddButton, TrackLine } from "./music";
 import { Skeleton } from "./skeleton";
 import { useStore } from "@/lib/store";
-import { norm, score, type Item, type Lang, type Track } from "@/lib/model";
+import { norm, score, type Song, type Lang, type Track } from "@/lib/model";
 
 export interface Suggestion { track: Track; lang: Lang; because: string[]; strength: number; votes: number }
 
 /** Seeds: the best-loved songs of a moment (must-plays and top votes first). */
-export function pickSeeds(items: Item[], n = 8) {
+export function pickSeeds(items: Song[], n = 8) {
   return [...items]
-    .filter((i) => i.status !== "proposed" || score(i) > 0)
+    .filter((i) => !i.unsure || score(i) > 0)
     .sort((a, b) => Number(!!b.must) - Number(!!a.must) || score(b) - score(a) || b.addedAt - a.addedAt)
     .slice(0, n)
     .map((i) => ({ artist: i.track.artist, title: i.track.title, lang: i.lang, weight: i.must ? 1.5 : 1 + Math.max(0, score(i)) * 0.15 }));
 }
 
-export function useSuggestions(items: Item[]) {
+export function useSuggestions(items: Song[]) {
   const { space } = useStore();
   const [data, setData] = useState<Suggestion[] | null>(null);
   const [sources, setSources] = useState<string[]>([]);
@@ -37,7 +37,7 @@ export function useSuggestions(items: Item[]) {
     setBusy(true);
     setErr(null);
     try {
-      const exclude = [...space.items.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)), ...space.banned.map((b) => b.text)];
+      const exclude = [...space.songs.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)), ...space.banned.map((b) => b.text)];
       const r = await fetch("/api/suggest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seeds, exclude, limit: 36 }) });
       const j = await r.json();
       if (n !== seq.current) return;
@@ -59,12 +59,12 @@ export function useSuggestions(items: Item[]) {
   return { data, err, busy, run, seeds, sources };
 }
 
-export function SuggestionList({ items, segment, empty, max = 36, label }: { items: Item[]; segment?: string; empty: string; max?: number; label?: string }) {
+export function SuggestionList({ items, lane, empty, max = 36, label }: { items: Song[]; lane?: string; empty: string; max?: number; label?: string }) {
   const { space } = useStore();
   const { data, err, busy, run, seeds, sources } = useSuggestions(items);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   // hide what got added meanwhile
-  const inPlan = new Set(space.items.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)));
+  const inPlan = new Set(space.songs.map((i) => norm(i.track.title) + "|" + norm(i.track.artist)));
   const list = (data ?? []).filter((s) => !hidden.has(s.track.key) && !inPlan.has(norm(s.track.title) + "|" + norm(s.track.artist))).slice(0, max);
   const queue = list.map((s) => s.track);
 
@@ -108,7 +108,7 @@ export function SuggestionList({ items, segment, empty, max = 36, label }: { ite
                 <button className="icon-btn h-9 w-9" aria-label="Not for us" title="Not for us" onClick={() => setHidden((h) => new Set(h).add(s.track.key))}>
                   <Icon name="close" size={16} />
                 </button>
-                <AddButton track={s.track} lang={s.lang} segment={segment} />
+                <AddButton track={s.track} lang={s.lang} lane={lane} />
               </span>
             }
           />

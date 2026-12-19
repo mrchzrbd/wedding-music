@@ -9,16 +9,20 @@ import { AddButton, TrackLine } from "./music";
 import { useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
 import { STARTERS } from "@/lib/defaults";
+import { lanes } from "@/lib/model";
 import { guessLang } from "@/lib/lang";
-import { LANG, TONES, TONE_BG, uid, type Person, type Tone, type Track } from "@/lib/model";
+import { LANG, TONES, TONE_BG, UNSORTED, laneName, laneSongs, uid, type Person, type Tone, type Track } from "@/lib/model";
+import { SongSheetProvider } from "./SongSheet";
+import { TriageProvider } from "./Triage";
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Plan", icon: "list" },
+  { href: "/", label: "Home", icon: "home" },
+  { href: "/library", label: "Library", icon: "layers" },
   { href: "/discover", label: "Discover", icon: "sparkle" },
-  { href: "/votes", label: "Votes", icon: "thumbUp" },
   { href: "/sheet", label: "DJ sheet", icon: "file" },
   { href: "/team", label: "Team", icon: "users" },
 ];
+const isOn = (href: string, path: string) => (href === "/" ? path === "/" : href === "/library" ? path.startsWith("/library") || path.startsWith("/p/") : path.startsWith(href));
 
 /* ------------------------------------------------------------------ */
 const SearchCtx = createContext<{ open: (segment?: string, q?: string) => void }>({ open: () => {} });
@@ -29,8 +33,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [search, setSearch] = useState<{ open: boolean; segment?: string; q?: string }>({ open: false });
   const open = useCallback((segment?: string, q?: string) => setSearch({ open: true, segment, q }), []);
-  const segFromPath = path.startsWith("/s/") ? path.split("/")[2] : undefined;
-  const pending = space.items.filter((i) => i.status === "proposed").length;
+  const segFromPath = path.startsWith("/p/") ? decodeURIComponent(path.split("/")[2]) : undefined;
+  const pending = laneSongs(space, UNSORTED).length;
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -44,15 +48,18 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", k);
   }, [open, segFromPath]);
 
+  const wide = path.startsWith("/library");
   if (path === "/join") return <>{children}</>;
   if (!ready) return <Splash />;
   if (!me) return <WhoAreYou />;
 
   return (
     <SearchCtx.Provider value={{ open }}>
+      <SongSheetProvider>
+      <TriageProvider>
       <div className="min-h-svh bg-paper pb-[calc(150px+env(safe-area-inset-bottom))] md:pb-28">
         <header className="sticky top-0 z-30 border-b border-line/70 bg-ivory/85 backdrop-blur-md print:hidden">
-          <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 md:px-6">
+          <div className={cx("mx-auto flex h-16 items-center gap-3 px-4 md:px-6", wide ? "max-w-[1800px]" : "max-w-6xl")}>
             <Link href="/" className="flex items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-full bg-sage-700 text-ivory">
                 <Icon name="music" size={18} />
@@ -61,11 +68,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </Link>
             <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Main">
               {NAV.map((n) => {
-                const on = n.href === "/" ? path === "/" || path.startsWith("/s/") : path.startsWith(n.href);
+                const on = isOn(n.href, path);
                 return (
                   <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={cx("relative rounded-full px-3.5 py-2 text-[15px] font-medium transition-colors", on ? "bg-ink text-ivory" : "text-ink-2 hover:bg-ink/5 hover:text-ink")}>
                     {n.label}
-                    {n.href === "/votes" && pending > 0 && <span className="num ml-1.5 rounded-full bg-ochre px-1.5 text-[11px] font-bold text-white">{pending}</span>}
+                    {n.href === "/library" && pending > 0 && <span className="num ml-1.5 rounded-full bg-ochre px-1.5 text-[11px] font-bold text-white">{pending}</span>}
                   </Link>
                 );
               })}
@@ -83,17 +90,17 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-6xl overflow-x-clip px-4 pt-6 md:px-6 md:pt-8">{children}</main>
+        <main className={cx("mx-auto overflow-x-clip px-4 pt-6 md:px-6 md:pt-8", wide ? "max-w-[1800px]" : "max-w-6xl")}>{children}</main>
         <PlayerBar />
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ivory/95 backdrop-blur-md md:hidden print:hidden" aria-label="Main">
           <div className="grid grid-cols-5">
             {NAV.map((n) => {
-              const on = n.href === "/" ? path === "/" || path.startsWith("/s/") : path.startsWith(n.href);
+              const on = isOn(n.href, path);
               return (
                 <Link key={n.href} href={n.href} className={cx("relative flex h-16 flex-col items-center justify-center gap-0.5 text-[11.5px] font-medium", on ? "text-sage-700" : "text-ink-3")}>
                   <Icon name={n.icon} size={21} />
                   {n.label}
-                  {n.href === "/votes" && pending > 0 && <span className="num absolute top-2 right-[calc(50%-20px)] rounded-full bg-ochre px-1.5 text-[10px] font-bold text-white">{pending}</span>}
+                  {n.href === "/library" && pending > 0 && <span className="num absolute top-2 right-[calc(50%-20px)] rounded-full bg-ochre px-1.5 text-[10px] font-bold text-white">{pending}</span>}
                 </Link>
               );
             })}
@@ -102,6 +109,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <SearchSheet state={search} onClose={() => setSearch({ open: false })} />
         <Toasts />
       </div>
+      </TriageProvider>
+      </SongSheetProvider>
     </SearchCtx.Provider>
   );
 }
@@ -148,7 +157,7 @@ function WhoAreYou() {
     e.preventDefault();
     const n = name.trim();
     if (!n) return;
-    const p: Person = { id: uid(), name: n, tag: tag.trim() || undefined, tone, role: first ? "owner" : space.settings.newRole, joinedAt: Date.now() };
+    const p: Person = { id: uid(), name: n, tag: tag.trim() || undefined, tone, joinedAt: Date.now() };
     update((s) => ({ ...s, people: [...s.people, p] }));
     setMe(p.id);
   };
@@ -161,7 +170,7 @@ function WhoAreYou() {
         </span>
         <h1 className="display mt-4 text-[32px] leading-tight">{first ? "Let's set up the wedding music" : "Who's this?"}</h1>
         <p className="mt-1.5 text-[15.5px] text-ink-2">
-          {first ? "You'll be the owner: you decide who can edit. Everyone else adds themselves with the link." : "Pick yourself so the team knows who added and voted for what."}
+          {first ? "Add yourself first. Everyone else adds themselves from the same link." : "Pick yourself so everyone knows who added and voted for what."}
         </p>
         {!adding && (
           <div className="mt-5 grid gap-2">
@@ -205,7 +214,7 @@ function WhoAreYou() {
                 </button>
               )}
               <button className="btn btn-primary flex-1" disabled={!name.trim()}>
-                {first ? "Start planning" : "Join the team"}
+                {first ? "Start" : "Join"}
               </button>
             </div>
           </form>
@@ -297,6 +306,7 @@ function SearchSheet({ state, onClose }: { state: { open: boolean; segment?: str
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [segment, setSegment] = useState<string | undefined>(state.segment);
+  const lanesList = lanes(space);
   const input = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
 
@@ -333,11 +343,10 @@ function SearchSheet({ state, onClose }: { state: { open: boolean; segment?: str
     return () => clearTimeout(t);
   }, [q, space.settings.country]);
 
-  const seg = space.segments.find((s) => s.id === segment);
   const starters = STARTERS.filter((s) => !segment || s.segment === segment || STARTERS.filter((x) => x.segment === segment).length < 2).slice(0, 14);
 
   return (
-    <Sheet open={state.open} onClose={onClose} wide title="Find songs" subtitle={seg ? `Adding to ${seg.name} · ${seg.start}` : "Search Apple Music, or paste an Apple Music song link"}>
+    <Sheet open={state.open} onClose={onClose} wide title="Find songs" subtitle={segment ? `Adding to ${laneName(space, segment)}` : "Search Apple Music, or paste a song link. Pick where it goes with Add."}>
       <div className="sticky top-0 z-10 -mx-1 bg-ivory px-1 pb-3">
         <div className="relative">
           <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-ink-3" />
@@ -354,9 +363,9 @@ function SearchSheet({ state, onClose }: { state: { open: boolean; segment?: str
         </div>
         <div className="scroll-x mt-2.5 flex gap-1.5">
           <button className="chip !h-8 !text-[13px]" data-on={!segment} onClick={() => setSegment(undefined)}>
-            Any moment
+            Choose per song
           </button>
-          {space.segments.map((s) => (
+          {lanesList.map((s) => (
             <button key={s.id} className="chip !h-8 !text-[13px]" data-on={segment === s.id} onClick={() => setSegment(s.id)}>
               {s.name}
             </button>
@@ -384,7 +393,7 @@ function SearchSheet({ state, onClose }: { state: { open: boolean; segment?: str
       {res && res.length > 0 && (
         <div className="-mx-2 grid gap-0.5">
           {res.map((t) => (
-            <TrackLine key={t.key} track={t} queue={res} lang={guessLang(t)} right={<AddButton track={t} segment={segment} />} />
+            <TrackLine key={t.key} track={t} queue={res} lang={guessLang(t)} right={<AddButton track={t} lane={segment} />} />
           ))}
         </div>
       )}

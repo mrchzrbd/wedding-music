@@ -5,30 +5,30 @@ import type { Lang, Segment, Space } from "./model";
  * times are a sensible guess for a July evening near Paris (sunset ~21:55).
  */
 export const DEFAULT_SEGMENTS: Segment[] = [
-  { id: "ceremony", name: "Ceremony", start: "16:00", minutes: 20, energy: [1, 2], icon: "ring", mood: "Entrance, signing and the walk out. Check with the church what they allow." },
-  { id: "cocktail", name: "Cocktail", start: "18:30", minutes: 90, energy: [2, 3], icon: "sun", mood: "Sunny and light while people arrive: lounge, bossa, acoustic covers, oud." },
-  { id: "entrance", name: "Entrance (zaffe)", start: "20:00", minutes: 10, energy: [5, 5], icon: "sparkle", mood: "The zaffe: drums and the couple walking in." },
-  { id: "dinner", name: "Dinner", start: "20:15", minutes: 100, energy: [1, 2], icon: "fork", mood: "Background for talking: Fairuz, chanson, soft classics." },
-  { id: "first-dance", name: "First dance", start: "22:00", minutes: 5, energy: [2, 3], icon: "heart", mood: "One song. Note where the DJ should cut it." },
-  { id: "party", name: "Dance & party", start: "22:15", minutes: 180, energy: [4, 5], icon: "bolt", mood: "The big hits in all four languages." },
-  { id: "dabke", name: "Dabke & circle dances", start: "23:00", minutes: 30, energy: [5, 5], icon: "users", mood: "Dabke, Kochari, Shalakho." },
-  { id: "slow", name: "Slow songs", start: "01:00", minutes: 15, energy: [2, 2], icon: "moon", mood: "A breather for couples." },
-  { id: "last", name: "Last song", start: "02:00", minutes: 5, energy: [3, 5], icon: "star", mood: "The one everyone sings together." },
-  { id: "brunch", name: "Brunch (next day)", start: "12:00", minutes: 120, energy: [1, 3], icon: "sun", mood: "Easy Sunday morning music." },
+  { id: "ceremony", name: "Ceremony", start: "16:00", minutes: 20, energy: [1, 2], icon: "ring", mood: "Entrance, signing and the walk out. Check with the church what they allow.", songs: [] },
+  { id: "cocktail", name: "Cocktail", start: "18:30", minutes: 90, energy: [2, 3], icon: "sun", mood: "Sunny and light while people arrive: lounge, bossa, acoustic covers, oud.", songs: [] },
+  { id: "entrance", name: "Entrance (zaffe)", start: "20:00", minutes: 10, energy: [5, 5], icon: "sparkle", mood: "The zaffe: drums and the couple walking in.", songs: [] },
+  { id: "dinner", name: "Dinner", start: "20:15", minutes: 100, energy: [1, 2], icon: "fork", mood: "Background for talking: Fairuz, chanson, soft classics.", songs: [] },
+  { id: "first-dance", name: "First dance", start: "22:00", minutes: 5, energy: [2, 3], icon: "heart", mood: "One song. Note where the DJ should cut it.", songs: [] },
+  { id: "party", name: "Dance & party", start: "22:15", minutes: 180, energy: [4, 5], icon: "bolt", mood: "The big hits in all four languages.", songs: [] },
+  { id: "dabke", name: "Dabke & circle dances", start: "23:00", minutes: 30, energy: [5, 5], icon: "users", mood: "Dabke, Kochari, Shalakho.", songs: [] },
+  { id: "slow", name: "Slow songs", start: "01:00", minutes: 15, energy: [2, 2], icon: "moon", mood: "A breather for couples.", songs: [] },
+  { id: "last", name: "Last song", start: "02:00", minutes: 5, energy: [3, 5], icon: "star", mood: "The one everyone sings together.", songs: [] },
+  { id: "brunch", name: "Brunch (next day)", start: "12:00", minutes: 120, energy: [1, 3], icon: "sun", mood: "Easy Sunday morning music.", songs: [] },
 ];
 
 export function freshSpace(): Space {
   return {
-    v: 1,
+    v: 2,
     title: "Wedding music",
     date: "2027-07-17",
     venue: "Le Plessis-Robinson & Limours",
     people: [],
-    segments: DEFAULT_SEGMENTS,
-    items: [],
+    songs: [],
+    segments: DEFAULT_SEGMENTS.map((s) => ({ ...s, songs: [] })),
     banned: [],
     activity: [],
-    settings: { newRole: "editor", country: "fr" },
+    settings: { country: "fr" },
   };
 }
 

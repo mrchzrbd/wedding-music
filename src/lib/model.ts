@@ -1,8 +1,6 @@
-/* The whole shared plan is one JSON document (a "space"). */
+/* The whole shared library is one JSON document (a "space"). */
 
 export type Lang = "lb" | "am" | "fr" | "en" | "other";
-export type Status = "in" | "maybe" | "proposed";
-export type Role = "owner" | "editor" | "guest";
 export type Tone = "sage" | "clay" | "ochre" | "ink" | "plum" | "sky";
 
 export const LANGS: { id: Lang; label: string; short: string; color: string }[] = [
@@ -13,26 +11,6 @@ export const LANGS: { id: Lang; label: string; short: string; color: string }[] 
   { id: "other", label: "Other", short: "Other", color: "#8a7f9a" },
 ];
 export const LANG = Object.fromEntries(LANGS.map((l) => [l.id, l])) as Record<Lang, (typeof LANGS)[number]>;
-
-export const STATUS: Record<Status, { label: string; hint: string }> = {
-  in: { label: "In the set", hint: "Agreed, the DJ gets it" },
-  maybe: { label: "Maybe", hint: "Still deciding" },
-  proposed: { label: "Proposed", hint: "Waiting for a yes from the team" },
-};
-
-/** Two working buckets that sit before the real sections. */
-export const INBOX = "_inbox";
-export const REVIEW = "_review";
-export interface Lane { id: string; name: string; icon: string; kind: "inbox" | "review" | "section"; hint: string; seg?: Segment }
-export function lanes(space: Space): Lane[] {
-  return [
-    { id: INBOX, name: "Unsorted", icon: "inbox", kind: "inbox", hint: "New songs land here until someone gives them a section" },
-    { id: REVIEW, name: "Not sure", icon: "alert", kind: "review", hint: "Songs to listen to again and decide on" },
-    ...space.segments.map((s) => ({ id: s.id, name: s.name, icon: s.icon, kind: "section" as const, hint: s.mood, seg: s })),
-  ];
-}
-export const laneName = (space: Space, id: string) => (id === INBOX ? "Unsorted" : id === REVIEW ? "Not sure" : space.segments.find((s) => s.id === id)?.name ?? "Unsorted");
-
 export const ENERGY = ["", "Background", "Easy", "Groove", "Dance", "Peak"] as const;
 
 /** A song as found in Apple Music (or Deezer, until it is matched to Apple Music). */
@@ -42,93 +20,107 @@ export interface Track {
   title: string;
   artist: string;
   album?: string;
-  artwork?: string; // ~300px
-  preview?: string; // 30 s clip
-  url?: string; // open in Apple Music
+  artwork?: string;
+  preview?: string;
+  url?: string;
   durationMs?: number;
   genre?: string;
   year?: number;
   explicit?: boolean;
 }
 
-export interface Item {
+/** A song in the library. It can sit in any number of sections. */
+export interface Song {
   id: string;
   track: Track;
-  segment: string;
-  status: Status;
   lang: Lang;
   energy: number; // 1..5
   addedBy: string;
   addedAt: number;
   votes: Record<string, 1 | -1>;
-  note?: string; // for the DJ: "start at 0:45", "fade at the chorus"
-  must?: boolean; // must-play
+  unsure?: boolean; // the "not sure" flag
+  must?: boolean;
+  note?: string;
 }
 
+/** A section is a playlist: an ordered list of song ids. */
 export interface Segment {
   id: string;
   name: string;
-  start: string; // "20:15"
-  minutes: number; // how long the moment lasts
-  energy: [number, number];
+  icon: string;
   mood: string;
-  icon: string; // an Icon name
+  start: string; // only shown on the DJ sheet
+  minutes: number; // how long the moment lasts, for the fill bar
+  energy: [number, number];
+  songs: string[];
 }
 
 export interface Person {
   id: string;
   name: string;
-  role: Role;
   tone: Tone;
-  tag?: string; // "Maid of honor", "Bride"…
+  tag?: string;
   joinedAt: number;
 }
 
-export interface Banned {
-  id: string;
-  text: string; // a song or an artist
-  reason?: string;
-  by: string;
-}
-
-export interface Activity {
-  id: string;
-  at: number;
-  by: string;
-  text: string;
-  itemId?: string;
-}
+export interface Banned { id: string; text: string; by: string }
+export interface Activity { id: string; at: number; by: string; text: string; songId?: string }
 
 export interface Space {
-  v: 1;
+  v: 2;
   title: string;
-  date: string; // wedding day, YYYY-MM-DD
+  date: string;
   venue: string;
   people: Person[];
+  songs: Song[];
   segments: Segment[];
-  items: Item[];
   banned: Banned[];
   activity: Activity[];
-  settings: { newRole: Role; country: string };
+  settings: { country: string };
 }
 
+/* ------------------------------------------------------------------ */
+/*  Lanes: the two working buckets, then the sections                  */
+/* ------------------------------------------------------------------ */
+export const UNSORTED = "unsorted";
+export const UNSURE = "unsure";
+export type LaneKind = "unsorted" | "unsure" | "section";
+export interface Lane { id: string; name: string; icon: string; kind: LaneKind; hint: string; seg?: Segment }
+
+export function lanes(space: Space): Lane[] {
+  return [
+    { id: UNSORTED, name: "Unsorted", icon: "inbox", kind: "unsorted", hint: "Songs that aren't in any section yet" },
+    { id: UNSURE, name: "Not sure", icon: "alert", kind: "unsure", hint: "Every song flagged “not sure”, wherever it is" },
+    ...space.segments.map((s) => ({ id: s.id, name: s.name, icon: s.icon, kind: "section" as const, hint: s.mood, seg: s })),
+  ];
+}
+
+export function laneSongs(space: Space, laneId: string): Song[] {
+  if (laneId === UNSORTED) {
+    const placed = new Set(space.segments.flatMap((s) => s.songs));
+    return space.songs.filter((s) => !placed.has(s.id)).sort((a, b) => b.addedAt - a.addedAt);
+  }
+  if (laneId === UNSURE) return space.songs.filter((s) => s.unsure).sort((a, b) => b.addedAt - a.addedAt);
+  const seg = space.segments.find((s) => s.id === laneId);
+  if (!seg) return [];
+  const by = new Map(space.songs.map((s) => [s.id, s]));
+  return seg.songs.map((id) => by.get(id)).filter(Boolean) as Song[];
+}
+
+export const laneName = (space: Space, id: string) =>
+  id === UNSORTED ? "Unsorted" : id === UNSURE ? "Not sure" : (space.segments.find((s) => s.id === id)?.name ?? id);
+
+export const sectionsOf = (space: Space, songId: string) => space.segments.filter((s) => s.songs.includes(songId));
+
+/* ------------------------------------------------------------------ */
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 export const TONES: Tone[] = ["sage", "clay", "ochre", "sky", "plum", "ink"];
-export const TONE_BG: Record<Tone, string> = {
-  sage: "#5d6e41",
-  clay: "#c2643c",
-  ochre: "#b7862c",
-  sky: "#4f86a3",
-  plum: "#8a5480",
-  ink: "#1e2219",
-};
+export const TONE_BG: Record<Tone, string> = { sage: "#5d6e41", clay: "#c2643c", ochre: "#b7862c", sky: "#4f86a3", plum: "#8a5480", ink: "#1e2219" };
 
-/* ------------------------------------------------------------------ */
-/*  Derived numbers                                                    */
-/* ------------------------------------------------------------------ */
 const AVG_MS = 3.6 * 60_000;
-export const itemMs = (i: Item) => i.track.durationMs || AVG_MS;
+export const songMs = (s: Song) => s.track.durationMs || AVG_MS;
+export const totalMs = (xs: Song[]) => xs.reduce((a, s) => a + songMs(s), 0);
 
 export function fmtDur(ms: number) {
   const s = Math.round(ms / 1000);
@@ -142,33 +134,12 @@ export function fmtMin(min: number) {
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`;
 }
 
-export function score(i: Item) {
-  return Object.values(i.votes).reduce<number>((a, b) => a + b, 0);
-}
+export const score = (s: Song) => Object.values(s.votes).reduce<number>((a, b) => a + b, 0);
 
-export function segmentStats(space: Space, segId: string) {
-  const seg = space.segments.find((s) => s.id === segId);
-  const items = space.items.filter((i) => i.segment === segId);
-  const inSet = items.filter((i) => i.status === "in");
-  const ms = inSet.reduce((a, i) => a + itemMs(i), 0);
-  const target = (seg?.minutes ?? 0) * 60_000;
-  const langs = Object.fromEntries(LANGS.map((l) => [l.id, 0])) as Record<Lang, number>;
-  inSet.forEach((i) => (langs[i.lang] += itemMs(i)));
-  return {
-    items,
-    inSet,
-    maybe: items.filter((i) => i.status === "maybe").length,
-    proposed: items.filter((i) => i.status === "proposed").length,
-    ms,
-    target,
-    fill: target ? Math.min(1, ms / target) : 0,
-    over: target ? ms - target : 0,
-    langs,
-  };
-}
-
-export function ordered(space: Space, segId: string) {
-  return space.items.filter((i) => i.segment === segId);
+export function langMix(xs: Song[]) {
+  const m = Object.fromEntries(LANGS.map((l) => [l.id, 0])) as Record<Lang, number>;
+  xs.forEach((s) => (m[s.lang] += songMs(s)));
+  return m;
 }
 
 /** Normalised text for duplicate and do-not-play checks. */
@@ -183,28 +154,19 @@ export const norm = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-export function findDuplicate(space: Space, t: Track) {
-  const k = norm(t.title) + "|" + norm(t.artist).split(" ")[0];
-  return space.items.find((i) => i.track.key === t.key || norm(i.track.title) + "|" + norm(i.track.artist).split(" ")[0] === k);
-}
+const dupKey = (t: Track) => norm(t.title) + "|" + norm(t.artist).split(" ")[0];
+export const findDuplicate = (space: Space, t: Track) => space.songs.find((s) => s.track.key === t.key || dupKey(s.track) === dupKey(t));
 
 export function bannedMatch(space: Space, t: Track) {
   const hay = norm(`${t.title} ${t.artist}`);
   return space.banned.find((b) => {
     const n = norm(b.text);
-    return n.length > 2 && (hay.includes(n) || n.includes(norm(t.title)) && norm(t.title).length > 3);
+    return n.length > 2 && hay.includes(n);
   });
 }
 
-/** Add minutes to "HH:MM", wrapping past midnight. */
 export function clockAdd(hhmm: string, minutes: number) {
   const [h, m] = hhmm.split(":").map(Number);
   const t = (((h * 60 + m + Math.round(minutes)) % 1440) + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
-}
-
-export function can(p: Person | undefined, what: "edit" | "admin") {
-  if (!p) return false;
-  if (what === "admin") return p.role === "owner";
-  return p.role !== "guest";
 }

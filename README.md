@@ -7,13 +7,13 @@ ordered for the DJ, and exported as a printable DJ sheet, a spreadsheet or Apple
 
 ## What's in it
 
-- **Plan**: the run of show with clock times; each moment shows how full it is against its length and its language mix.
-- **Moment pages**: drag to order, start time per song, energy, language, votes, must-play, DJ notes, "more like this" suggestions.
-- **Find songs** (`/` or ⌘K): Apple Music catalogue search, or paste an Apple Music song link. Duplicate and do-not-play warnings.
-- **Discover**: suggestions grown from the team's picks (Deezer's related-artist graph, plus Last.fm similar tracks with a key), Apple Music charts for Lebanon, Armenia, France, UK, US, and starter searches per moment.
-- **Votes**: guests propose, everyone votes, editors approve.
-- **DJ sheet**: print/PDF, CSV, copy as text, save to Apple Music, full JSON backup.
-- **Team**: people add themselves from the link (no email). Owner / editor / guest roles.
+- **One song library.** Songs land in **Unsorted**; a song can sit in several sections at once, like playlists. Any song can be flagged **Not sure**, and the Not sure bucket gathers them all.
+- **Home**: what needs sorting, your votes, the sections at a glance, recommendations, activity.
+- **Library, four views of the same songs**: Cards (each section opens as a playlist), Board (Trello-style, drag between sections), Table (sortable database with bulk edit), Tabs.
+- **Review mode**: one song at a time, auto-plays, keep it in a section, flag it or delete it (keys 1-9, N, X, →).
+- **Recommendations** under every section and on Discover (plus Apple Music charts for Lebanon, Armenia, France, UK, US).
+- **DJ sheet**: sections in order with start times and notes, "not sure" songs as backups, do-not-play list; print/PDF, CSV, copy, backup.
+- Everyone edits and votes. People add themselves from the link (no email).
 
 ## Deploy (Vercel, free)
 

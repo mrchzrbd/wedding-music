@@ -4,7 +4,14 @@ import { useState } from "react";
 import { Icon } from "@/components/Icon";
 import { useStore } from "@/lib/store";
 import { savePlaylist, appleConfigured } from "@/lib/musickit";
-import { LANG, clockAdd, fmtDur, fmtMin, itemMs, segmentStats } from "@/lib/model";
+import { LANG, clockAdd, fmtDur, fmtMin, laneSongs, songMs as itemMs, totalMs, uid, type Space } from "@/lib/model";
+
+/** What the DJ gets for a section: sure songs in order, "not sure" ones as backups. */
+function segmentStats(space: Space, id: string) {
+  const all = laneSongs(space, id);
+  const inSet = all.filter((s) => !s.unsure);
+  return { inSet, backups: all.filter((s) => s.unsure), ms: totalMs(inSet) };
+}
 import { useEffect } from "react";
 
 /** The run of show for the DJ: printable, exportable, and saveable to Apple Music. */
@@ -71,7 +78,7 @@ export default function Sheet() {
           <p className="eyebrow">For the DJ</p>
           <h1 className="display text-[36px] leading-tight md:text-[44px]">The DJ sheet</h1>
           <p className="mt-1 text-[16px] text-ink-2">
-            Only songs “in the set”, in your order, with start times and notes. {rows.length} songs · {fmtMin(total / 60_000)}.
+            Every section in your order, with start times and DJ notes. “Not sure” songs are listed as backups. {rows.length} songs · {fmtMin(total / 60_000)}.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -91,11 +98,6 @@ export default function Sheet() {
           )}
         </div>
       </div>
-      {!apple && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-white/70 px-4 py-3 text-[14px] text-ink-3 hairline print:hidden">
-          Saving these sets as Apple Music playlists needs the optional Apple Music key on the site (see Team → Apple Music). Every song already links to Apple Music.
-        </p>
-      )}
 
       <article className="mt-6 rounded-[var(--radius-xl)] bg-white p-6 shadow-[var(--shadow-1)] md:p-10 print:p-0 print:shadow-none">
         <header className="border-b border-line pb-4">
@@ -105,7 +107,7 @@ export default function Sheet() {
         </header>
         {space.segments.map((s) => {
           const st = segmentStats(space, s.id);
-          const backups = st.items.filter((i) => i.status === "maybe");
+          const backups = st.backups;
           let clock = 0;
           return (
             <section key={s.id} className="break-inside-avoid border-b border-line py-5 last:border-0">
@@ -155,14 +157,7 @@ export default function Sheet() {
             </section>
           );
         })}
-        {space.banned.length > 0 && (
-          <section className="mt-4 rounded-[var(--radius-md)] bg-brick-50 p-4 break-inside-avoid">
-            <h3 className="flex items-center gap-2 font-semibold text-brick">
-              <Icon name="ban" size={16} /> Do not play
-            </h3>
-            <p className="mt-1 text-[14.5px] text-ink">{space.banned.map((b) => b.text).join(" · ")}</p>
-          </section>
-        )}
+        <DoNotPlay />
       </article>
       <p className="mt-4 text-center text-[13px] text-ink-3 print:hidden">
         <button className="underline underline-offset-2 hover:text-ink" onClick={backup}>
@@ -180,4 +175,42 @@ function download(name: string, type: string, body: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function DoNotPlay() {
+  const { space, update, me } = useStore();
+  const [text, setText] = useState("");
+  return (
+    <section className="mt-4 rounded-[var(--radius-md)] bg-brick-50 p-4 break-inside-avoid">
+      <h3 className="flex items-center gap-2 font-semibold text-brick">
+        <Icon name="ban" size={16} /> Do not play
+      </h3>
+      {space.banned.length === 0 && <p className="mt-1 text-[14px] text-ink-3 print:hidden">Songs or artists the DJ must never play. Anyone adding one gets a warning.</p>}
+      <ul className="mt-2 flex flex-wrap gap-1.5">
+        {space.banned.map((b) => (
+          <li key={b.id} className="badge !h-8 bg-white !pr-1 !text-[13.5px] text-brick">
+            {b.text}
+            <button className="grid h-6 w-6 place-items-center rounded-full hover:bg-brick/10 print:hidden" aria-label={`Remove ${b.text}`} onClick={() => update((s) => ({ ...s, banned: s.banned.filter((x) => x.id !== b.id) }))}>
+              <Icon name="close" size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="mt-3 flex max-w-md gap-2 print:hidden"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const t = text.trim();
+          if (!t || !me) return;
+          update((s) => ({ ...s, banned: [...s.banned, { id: uid(), text: t, by: me.id }] }), `added “${t}” to do-not-play`);
+          setText("");
+        }}
+      >
+        <input className="field !h-10 flex-1 text-[14.5px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Song or artist" />
+        <button className="btn btn-sm btn-secondary !h-10" disabled={!text.trim()}>
+          Add
+        </button>
+      </form>
+    </section>
+  );
 }

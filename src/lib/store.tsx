@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { freshSpace } from "./defaults";
-import { INBOX, REVIEW, uid, type Person, type Space } from "./model";
+import { UNSORTED, UNSURE, laneName, uid, type Person, type Song, type Space } from "./model";
 
 /**
  * One shared JSON document, synced through /api/space with a revision number.
@@ -150,7 +150,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const full: Mutation = activity
         ? (s) => {
             const n = fn(s);
-            return { ...n, activity: [{ id: uid(), at: Date.now(), by, text: activity, itemId }, ...n.activity].slice(0, 250) };
+            return { ...n, activity: [{ id: uid(), at: Date.now(), by, text: activity, songId: itemId }, ...n.activity].slice(0, 250) };
           }
         : fn;
       const next = safe(full, spaceRef.current);
@@ -191,13 +191,25 @@ function safe(f: Mutation, s: Space) {
   }
 }
 
-function migrate(s: Partial<Space>): Space {
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function migrate(raw: any): Space {
   const base = freshSpace();
-  const m = { ...base, ...s, settings: { ...base.settings, ...(s.settings ?? {}) } } as Space;
-  const ids = new Set([INBOX, REVIEW, ...m.segments.map((x) => x.id)]);
-  // "maybe" became its own column; songs from a removed section go back to Unsorted
-  m.items = m.items.map((i) => (i.status === "maybe" ? { ...i, status: "in", segment: REVIEW } : ids.has(i.segment) ? i : { ...i, segment: INBOX }));
-  return m;
+  if (!raw || typeof raw !== "object") return base;
+  if (raw.v === 2) return { ...base, ...raw, settings: { ...base.settings, ...(raw.settings ?? {}) } } as Space;
+  // v1 had one "item" per song with a single segment; turn it into a library + playlists
+  const items: any[] = Array.isArray(raw.items) ? raw.items : [];
+  const segs: any[] = Array.isArray(raw.segments) && raw.segments.length ? raw.segments : base.segments;
+  return {
+    ...base,
+    title: raw.title ?? base.title,
+    date: raw.date ?? base.date,
+    venue: raw.venue ?? base.venue,
+    people: (raw.people ?? []).map((p: any) => ({ id: p.id, name: p.name, tone: p.tone, tag: p.tag, joinedAt: p.joinedAt })),
+    songs: items.map((i) => ({ id: i.id, track: i.track, lang: i.lang, energy: i.energy, addedBy: i.addedBy, addedAt: i.addedAt, votes: i.votes ?? {}, must: i.must, note: i.note, unsure: i.status === "maybe" || i.status === "proposed" || i.segment === "_review" })),
+    segments: segs.map((g) => ({ ...g, songs: items.filter((i) => i.segment === g.id).map((i) => i.id) })),
+    banned: raw.banned ?? [],
+    activity: raw.activity ?? [],
+  };
 }
 
 export function useStore() {
@@ -206,26 +218,89 @@ export function useStore() {
   return c;
 }
 
-/** Common edits, so pages stay short. */
+/** Every edit to the library, in one place. */
 export function useActions() {
-  const { update, me } = useStore();
-  return useMemo(
-    () => ({
-      patchItem: (id: string, patch: Partial<import("./model").Item>, activity?: string) =>
-        update((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }), activity, id),
-      vote: (id: string, v: 1 | -1 | 0) =>
-        update((s) => ({
+  const { update, me, toast, space } = useStore();
+  return useMemo(() => {
+    const name = (id: string) => laneName(space, id);
+    const patch = (id: string, p: Partial<Song>, activity?: string) =>
+      update((s) => ({ ...s, songs: s.songs.map((x) => (x.id === id ? { ...x, ...p } : x)) }), activity, id);
+    const addTo = (id: string, seg: string, before?: string) =>
+      update((s) => ({
+        ...s,
+        segments: s.segments.map((g) => {
+          if (g.id !== seg) return g;
+          const rest = g.songs.filter((x) => x !== id);
+          const at = before ? rest.indexOf(before) : -1;
+          return { ...g, songs: at >= 0 ? [...rest.slice(0, at), id, ...rest.slice(at)] : [...rest, id] };
+        }),
+      }));
+    const removeFrom = (id: string, seg: string) =>
+      update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === seg ? { ...g, songs: g.songs.filter((x) => x !== id) } : g)) }));
+    const del = (id: string) => {
+      const song = space.songs.find((x) => x.id === id);
+      if (!song) return;
+      const where = space.segments.filter((g) => g.songs.includes(id)).map((g) => [g.id, g.songs.indexOf(id)] as const);
+      update((s) => ({ ...s, songs: s.songs.filter((x) => x.id !== id), segments: s.segments.map((g) => ({ ...g, songs: g.songs.filter((x) => x !== id) })) }), `removed “${song.track.title}”`);
+      toast(`Removed “${song.track.title}”`, {
+        action: {
+          label: "Undo",
+          run: () =>
+            update((s) => ({
+              ...s,
+              songs: s.songs.some((x) => x.id === id) ? s.songs : [...s.songs, song],
+              segments: s.segments.map((g) => {
+                const w = where.find(([gid]) => gid === g.id);
+                if (!w || g.songs.includes(id)) return g;
+                return { ...g, songs: [...g.songs.slice(0, w[1]), id, ...g.songs.slice(w[1])] };
+              }),
+            })),
+        },
+      });
+    };
+    /**
+     * Drop a song onto a lane, the way the board and the review mode do it:
+     * Unsorted takes it out of `from`; Not sure flags it; a section adds it
+     * (and moves it out of `from` when it came from another section).
+     */
+    const drop = (id: string, to: string, from?: string, before?: string) => {
+      const song = space.songs.find((x) => x.id === id);
+      if (!song) return;
+      if (to === UNSURE) return patch(id, { unsure: true }, `flagged “${song.track.title}” as not sure`);
+      if (to === UNSORTED) {
+        if (from && from !== UNSORTED && from !== UNSURE) removeFrom(id, from);
+        return;
+      }
+      update(
+        (s) => ({
           ...s,
-          items: s.items.map((i) => {
-            if (i.id !== id || !me) return i;
-            const votes = { ...i.votes };
-            if (v === 0) delete votes[me.id];
-            else votes[me.id] = v;
-            return { ...i, votes };
+          songs: from === UNSURE ? s.songs.map((x) => (x.id === id ? { ...x, unsure: false } : x)) : s.songs,
+          segments: s.segments.map((g) => {
+            if (g.id === to) {
+              const rest = g.songs.filter((x) => x !== id);
+              const at = before ? rest.indexOf(before) : -1;
+              return { ...g, songs: at >= 0 ? [...rest.slice(0, at), id, ...rest.slice(at)] : [...rest, id] };
+            }
+            if (from && g.id === from && from !== to) return { ...g, songs: g.songs.filter((x) => x !== id) };
+            return g;
           }),
-        })),
-      removeItem: (id: string, title: string) => update((s) => ({ ...s, items: s.items.filter((i) => i.id !== id) }), `removed “${title}”`),
-    }),
-    [update, me],
-  );
+        }),
+        from === to ? undefined : `put “${song.track.title}” in ${name(to)}`,
+        id,
+      );
+    };
+    const reorder = (seg: string, ids: string[]) => update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === seg ? { ...g, songs: ids.filter((x) => s.songs.some((y) => y.id === x)) } : g)) }));
+    const vote = (id: string, v: 1 | -1 | 0) =>
+      update((s) => ({
+        ...s,
+        songs: s.songs.map((x) => {
+          if (x.id !== id || !me) return x;
+          const votes = { ...x.votes };
+          if (v === 0) delete votes[me.id];
+          else votes[me.id] = v;
+          return { ...x, votes };
+        }),
+      }));
+    return { patch, addTo, removeFrom, del, drop, reorder, vote };
+  }, [update, me, toast, space]);
 }

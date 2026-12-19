@@ -6,7 +6,7 @@ import { Face, Menu, MenuItem, cx } from "./ui";
 import { useActions, useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
 import { guessLang } from "@/lib/lang";
-import { ENERGY, LANG, LANGS, STATUS, bannedMatch, can, findDuplicate, fmtDur, laneName, lanes, score, uid, type Item, type Lang, type Status, type Track } from "@/lib/model";
+import { ENERGY, LANG, LANGS, UNSORTED, UNSURE, bannedMatch, findDuplicate, fmtDur, laneName, lanes, score, sectionsOf, uid, type Lang, type Song, type Track } from "@/lib/model";
 
 /* ------------------------------------------------------------------ */
 export function Artwork({ track, size = 48, className, queue, label }: { track: Track; size?: number; className?: string; queue?: Track[]; label?: string }) {
@@ -107,33 +107,32 @@ export function EnergyDots({ value, onChange }: { value: number; onChange?: (v: 
   );
 }
 
-export function Votes({ item }: { item: Item }) {
+export function Votes({ song, compact }: { song: Song; compact?: boolean }) {
   const { me, space } = useStore();
   const { vote } = useActions();
-  const mine = me ? item.votes[me.id] : undefined;
-  const ups = Object.entries(item.votes).filter(([, v]) => v === 1).map(([id]) => space.people.find((p) => p.id === id)?.name ?? "?");
-  const downs = Object.entries(item.votes).filter(([, v]) => v === -1).map(([id]) => space.people.find((p) => p.id === id)?.name ?? "?");
-  const s = score(item);
+  const mine = me ? song.votes[me.id] : undefined;
+  const who = (v: number) => Object.entries(song.votes).filter(([, x]) => x === v).map(([id]) => space.people.find((p) => p.id === id)?.name ?? "?");
+  const s = score(song);
   return (
-    <span className="inline-flex items-center rounded-full bg-linen">
+    <span className="inline-flex shrink-0 items-center rounded-full bg-linen">
       <button
-        className={cx("grid h-8 w-8 place-items-center rounded-full transition-colors", mine === 1 ? "text-sage-700" : "text-ink-3 hover:text-ink")}
-        onClick={() => vote(item.id, mine === 1 ? 0 : 1)}
+        className={cx("grid place-items-center rounded-full transition-colors", compact ? "h-7 w-7" : "h-8 w-8", mine === 1 ? "text-sage-700" : "text-ink-3 hover:text-ink")}
+        onClick={(e) => (e.stopPropagation(), vote(song.id, mine === 1 ? 0 : 1))}
         aria-pressed={mine === 1}
         aria-label="Vote yes"
-        title={ups.length ? `Yes: ${ups.join(", ")}` : "Vote yes"}
+        title={who(1).length ? `Yes: ${who(1).join(", ")}` : "Vote yes"}
       >
-        <Icon name="thumbUp" size={15} className={mine === 1 ? "fill-sage-200" : ""} />
+        <Icon name="thumbUp" size={compact ? 13 : 15} className={mine === 1 ? "fill-sage-200" : ""} />
       </button>
-      <span className={cx("num min-w-4 text-center text-[13px] font-semibold", s > 0 ? "text-sage-700" : s < 0 ? "text-brick" : "text-ink-3")}>{s > 0 ? `+${s}` : s}</span>
+      <span className={cx("num min-w-3 text-center font-semibold", compact ? "text-[12px]" : "text-[13px]", s > 0 ? "text-sage-700" : s < 0 ? "text-brick" : "text-ink-3")}>{s > 0 ? `+${s}` : s}</span>
       <button
-        className={cx("grid h-8 w-8 place-items-center rounded-full transition-colors", mine === -1 ? "text-brick" : "text-ink-3 hover:text-ink")}
-        onClick={() => vote(item.id, mine === -1 ? 0 : -1)}
+        className={cx("grid place-items-center rounded-full transition-colors", compact ? "h-7 w-7" : "h-8 w-8", mine === -1 ? "text-brick" : "text-ink-3 hover:text-ink")}
+        onClick={(e) => (e.stopPropagation(), vote(song.id, mine === -1 ? 0 : -1))}
         aria-pressed={mine === -1}
         aria-label="Vote no"
-        title={downs.length ? `No: ${downs.join(", ")}` : "Vote no"}
+        title={who(-1).length ? `No: ${who(-1).join(", ")}` : "Vote no"}
       >
-        <Icon name="thumbDown" size={15} />
+        <Icon name="thumbDown" size={compact ? 13 : 15} />
       </button>
     </span>
   );
@@ -144,19 +143,23 @@ export function Votes({ item }: { item: Item }) {
 /* ------------------------------------------------------------------ */
 export function useAddTrack() {
   const { space, update, me, toast } = useStore();
-  const { removeItem } = useActions();
-  return async (track: Track, segment: string, opts?: { lang?: Lang; force?: boolean }) => {
+  const { del } = useActions();
+  return async (track: Track, lane: string = UNSORTED, opts?: { lang?: Lang }) => {
     if (!me) return null;
     const dup = findDuplicate(space, track);
-    if (dup && !opts?.force) {
-      toast(`Already in ${laneName(space, dup.segment)}`, { tone: "error" });
-      return null;
+    if (dup) {
+      // already in the library: just put it in this section too
+      if (lane !== UNSORTED && lane !== UNSURE && !sectionsOf(space, dup.id).some((g) => g.id === lane)) {
+        update((s) => ({ ...s, segments: s.segments.map((g) => (g.id === lane ? { ...g, songs: [...g.songs, dup.id] } : g)) }), `added “${dup.track.title}” to ${laneName(space, lane)}`, dup.id);
+        toast(`Also added to ${laneName(space, lane)}`, { tone: "success" });
+      } else toast("Already in the library", { tone: "error" });
+      return dup;
     }
     const ban = bannedMatch(space, track);
-    if (ban && !opts?.force) toast(`Heads up: “${ban.text}” is on the do-not-play list`, { tone: "error" });
-    // a suggestion from Deezer: find the Apple Music version so links and full playback work
+    if (ban) toast(`Heads up: “${ban.text}” is on the do-not-play list`, { tone: "error" });
     let t = track;
     if (!t.appleId) {
+      // a suggestion from Deezer: find the Apple Music version so links work
       try {
         const r = await fetch(`/api/resolve?artist=${encodeURIComponent(t.artist)}&title=${encodeURIComponent(t.title)}&cc=${space.settings.country}`).then((x) => x.json());
         if (r.track) t = { ...r.track, preview: r.track.preview ?? t.preview, artwork: r.track.artwork ?? t.artwork };
@@ -164,52 +167,52 @@ export function useAddTrack() {
         /* keep the Deezer copy */
       }
     }
-    const seg = space.segments.find((s) => s.id === segment);
-    const status: Status = can(me, "edit") ? "in" : "proposed";
-    const where = laneName(space, segment);
-    const item: Item = {
+    const seg = space.segments.find((g) => g.id === lane);
+    const song: Song = {
       id: uid(),
       track: t,
-      segment,
-      status,
       lang: opts?.lang ?? guessLang(t),
       energy: seg ? Math.round((seg.energy[0] + seg.energy[1]) / 2) : 3,
       addedBy: me.id,
       addedAt: Date.now(),
       votes: { [me.id]: 1 },
+      unsure: lane === UNSURE || undefined,
     };
-    update((s) => ({ ...s, items: [...s.items, item] }), `${status === "proposed" ? "proposed" : "added"} “${t.title}” to ${where}`, item.id);
-    toast(`Added to ${where}`, {
-      tone: "success",
-      action: { label: "Undo", run: () => removeItem(item.id, t.title) },
-    });
-    return item;
+    update(
+      (s) => ({ ...s, songs: [...s.songs, song], segments: s.segments.map((g) => (g.id === lane ? { ...g, songs: [...g.songs, song.id] } : g)) }),
+      `added “${t.title}”${seg ? ` to ${seg.name}` : ""}`,
+      song.id,
+    );
+    toast(`Added to ${laneName(space, lane)}`, { tone: "success", action: { label: "Undo", run: () => del(song.id) } });
+    return song;
   };
 }
 
-/** "+ Add" with a moment picker. */
-export function AddButton({ track, lang, segment, compact }: { track: Track; lang?: Lang; segment?: string; compact?: boolean }) {
+/** "+ Add" with a section picker (or straight into `lane`). */
+export function AddButton({ track, lang, lane, compact }: { track: Track; lang?: Lang; lane?: string; compact?: boolean }) {
   const { space, me } = useStore();
   const add = useAddTrack();
   const [busy, setBusy] = useState(false);
   const dup = findDuplicate(space, track);
-  if (dup) {
-    const name = laneName(space, dup.segment);
+  if (!me) return null;
+  const inLane = dup && lane && (lane === UNSORTED ? !sectionsOf(space, dup.id).length : lane === UNSURE ? dup.unsure : sectionsOf(space, dup.id).some((g) => g.id === lane));
+  if (dup && (!lane || inLane)) {
+    const where = sectionsOf(space, dup.id).map((g) => g.name);
     return (
-      <span className="badge badge-sage shrink-0" title={`In ${name}`}>
-        <Icon name="check" size={13} /> {compact ? "" : name}
+      <span className="badge badge-sage max-w-[160px] shrink-0 truncate" title={where.length ? `In ${where.join(", ")}` : "In the library"}>
+        <Icon name="check" size={13} /> {compact ? "" : where[0] ?? "Added"}
+        {where.length > 1 ? ` +${where.length - 1}` : ""}
       </span>
     );
   }
-  if (!me) return null;
-  const go = async (seg: string) => {
+  const go = async (l: string) => {
     setBusy(true);
-    await add(track, seg, { lang });
+    await add(track, l, { lang });
     setBusy(false);
   };
-  if (segment)
+  if (lane)
     return (
-      <button className="btn btn-sm btn-secondary shrink-0" onClick={() => go(segment)} disabled={busy}>
+      <button className="btn btn-sm btn-secondary shrink-0" onClick={() => go(lane)} disabled={busy}>
         {busy ? <span className="spinner" /> : <Icon name="plus" size={16} />}
         {compact ? "" : "Add"}
       </button>
@@ -224,8 +227,7 @@ export function AddButton({ track, lang, segment, compact }: { track: Track; lan
       )}
     >
       {(close) => (
-        <div className="max-h-[50vh] overflow-y-auto">
-          <p className="eyebrow px-3.5 pt-1.5 pb-1 !text-[11px]">Put it in</p>
+        <div className="max-h-[55vh] overflow-y-auto">
           {lanes(space).map((l, k) => (
             <div key={l.id} className={k === 2 ? "mt-1 border-t border-line pt-1" : ""}>
               <MenuItem icon={l.icon as never} onClick={() => (close(), go(l.id))}>
@@ -247,7 +249,7 @@ export function TrackLine({ track, queue, right, sub, lang }: { track: Track; qu
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px] font-semibold leading-tight">
           {track.title}
-          {track.explicit && <span className="ml-1.5 rounded bg-ink/10 px-1 text-[10px] font-bold text-ink-2 align-middle">E</span>}
+          {track.explicit && <span className="ml-1.5 rounded bg-ink/10 px-1 align-middle text-[10px] font-bold text-ink-2">E</span>}
         </p>
         <p className="truncate text-[13.5px] text-ink-3">
           {track.artist}
@@ -256,9 +258,149 @@ export function TrackLine({ track, queue, right, sub, lang }: { track: Track; qu
         </p>
         {sub}
       </div>
-      {lang && <span className="hidden sm:block"><LangChip lang={lang} small /></span>}
+      {lang && (
+        <span className="hidden sm:block">
+          <LangChip lang={lang} small />
+        </span>
+      )}
       {right}
     </div>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/*  A song in the library                                              */
+/* ------------------------------------------------------------------ */
+export function UnsureFlag({ song, compact }: { song: Song; compact?: boolean }) {
+  const { patch } = useActions();
+  return (
+    <button
+      onClick={(e) => (e.stopPropagation(), patch(song.id, { unsure: !song.unsure }))}
+      aria-pressed={!!song.unsure}
+      title={song.unsure ? "Flagged not sure: tap to clear" : "Flag as not sure"}
+      className={cx(
+        "inline-flex shrink-0 items-center gap-1 rounded-full font-semibold transition-colors",
+        compact ? "h-7 px-2 text-[12px]" : "h-8 px-2.5 text-[12.5px]",
+        song.unsure ? "bg-ochre-50 text-[#6e4f12]" : "text-ink-3 hover:bg-ink/5 hover:text-ink",
+      )}
+    >
+      <Icon name="alert" size={compact ? 13 : 14} />
+      {song.unsure ? "Not sure" : compact ? "" : ""}
+    </button>
+  );
+}
+
+/** Small chips naming the sections a song is in. */
+export function SectionChips({ song, except, max = 2 }: { song: Song; except?: string; max?: number }) {
+  const { space } = useStore();
+  const segs = sectionsOf(space, song.id).filter((g) => g.id !== except);
+  if (!segs.length) return except ? null : <span className="badge badge-plain !h-5 !px-2 !text-[11px]">Unsorted</span>;
+  return (
+    <>
+      {segs.slice(0, max).map((g) => (
+        <span key={g.id} className="badge badge-sage !h-5 !px-2 !text-[11px]">
+          {g.name}
+        </span>
+      ))}
+      {segs.length > max && <span className="text-[11.5px] text-ink-3">+{segs.length - max}</span>}
+    </>
+  );
+}
+
+/** The everyday menu for a song. `lane` is where it is being shown. */
+export function SongMenu({ song, lane, onOpen }: { song: Song; lane?: string; onOpen?: () => void }) {
+  const { space } = useStore();
+  const { addTo, removeFrom, del, patch } = useActions();
+  const inSegs = new Set(sectionsOf(space, song.id).map((g) => g.id));
+  return (
+    <Menu
+      trigger={(open) => (
+        <button className="icon-btn h-9 w-9 shrink-0" onClick={(e) => (e.stopPropagation(), open())} aria-label={`More for ${song.track.title}`}>
+          <Icon name="dots" />
+        </button>
+      )}
+    >
+      {(close) => (
+        <div className="max-h-[60vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          {onOpen && (
+            <MenuItem icon="info" onClick={() => (onOpen(), close())}>
+              Details & note
+            </MenuItem>
+          )}
+          <MenuItem icon="alert" on={song.unsure} onClick={() => (patch(song.id, { unsure: !song.unsure }), close())}>
+            Not sure
+          </MenuItem>
+          <MenuItem icon="star" on={song.must} onClick={() => (patch(song.id, { must: !song.must }), close())}>
+            Must play
+          </MenuItem>
+          <div className="my-1 border-t border-line pt-1">
+            <p className="eyebrow px-3.5 pt-1 pb-1 !text-[11px]">In sections (tap to toggle)</p>
+            {space.segments.map((g) => (
+              <MenuItem key={g.id} icon={g.icon as never} on={inSegs.has(g.id)} onClick={() => (inSegs.has(g.id) ? removeFrom(song.id, g.id) : addTo(song.id, g.id))}>
+                {g.name}
+              </MenuItem>
+            ))}
+          </div>
+          {song.track.url && (
+            <MenuItem icon="external" onClick={() => (window.open(song.track.url, "_blank", "noopener"), close())}>
+              Open in Apple Music
+            </MenuItem>
+          )}
+          {lane && lane !== UNSORTED && lane !== UNSURE && (
+            <MenuItem icon="minus" onClick={() => (removeFrom(song.id, lane), close())}>
+              Remove from {laneName(space, lane)}
+            </MenuItem>
+          )}
+          <MenuItem icon="trash" danger onClick={() => (del(song.id), close())}>
+            Delete from library
+          </MenuItem>
+        </div>
+      )}
+    </Menu>
+  );
+}
+
+/** A song as a row (playlists, tabs, lists). */
+export function SongRow({ song, n, queue, label, lane, handle, onOpen }: { song: Song; n?: number; queue?: Track[]; label?: string; lane?: string; handle?: ReactNode; onOpen?: (id: string) => void }) {
+  const { patch } = useActions();
+  const t = song.track;
+  return (
+    <div
+      className={cx("group flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] bg-white px-2.5 py-2 shadow-[var(--shadow-1)] transition-shadow hover:shadow-[var(--shadow-2)]", song.unsure && "ring-1 ring-ochre/40")}
+      onClick={() => onOpen?.(song.id)}
+    >
+      {handle}
+      {n != null && <span className="num hidden w-5 shrink-0 text-right text-[13px] text-ink-3 sm:block">{n}</span>}
+      <span onClick={(e) => e.stopPropagation()}>
+        <Artwork track={t} queue={queue} label={label} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-[15px] font-semibold leading-tight">
+          {song.must && <Icon name="star" size={14} className="shrink-0 fill-ochre text-ochre" aria-label="Must play" />}
+          <span className="truncate">{t.title}</span>
+        </p>
+        <p className="truncate text-[13.5px] text-ink-3">
+          {t.artist}
+          {t.durationMs ? ` · ${fmtDur(t.durationMs)}` : ""}
+        </p>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
+          <SectionChips song={song} except={lane} />
+          {song.note && (
+            <span className="inline-flex min-w-0 items-center gap-1 text-[12.5px] text-ink-3 italic">
+              <Icon name="edit" size={12} /> <span className="truncate">{song.note}</span>
+            </span>
+          )}
+        </div>
+      </div>
+      <span className="hidden items-center gap-2 md:flex" onClick={(e) => e.stopPropagation()}>
+        <LangChip lang={song.lang} onChange={(l) => patch(song.id, { lang: l })} small />
+        <EnergyDots value={song.energy} onChange={(v) => patch(song.id, { energy: v })} />
+      </span>
+      <UnsureFlag song={song} compact />
+      <span onClick={(e) => e.stopPropagation()}>
+        <Votes song={song} compact />
+      </span>
+      <SongMenu song={song} lane={lane} onOpen={onOpen ? () => onOpen(song.id) : undefined} />
+    </div>
+  );
+}
