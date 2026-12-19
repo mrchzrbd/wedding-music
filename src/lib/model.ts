@@ -20,6 +20,19 @@ export const STATUS: Record<Status, { label: string; hint: string }> = {
   proposed: { label: "Proposed", hint: "Waiting for a yes from the team" },
 };
 
+/** Two working buckets that sit before the real sections. */
+export const INBOX = "_inbox";
+export const REVIEW = "_review";
+export interface Lane { id: string; name: string; icon: string; kind: "inbox" | "review" | "section"; hint: string; seg?: Segment }
+export function lanes(space: Space): Lane[] {
+  return [
+    { id: INBOX, name: "Unsorted", icon: "inbox", kind: "inbox", hint: "New songs land here until someone gives them a section" },
+    { id: REVIEW, name: "Not sure", icon: "alert", kind: "review", hint: "Songs to listen to again and decide on" },
+    ...space.segments.map((s) => ({ id: s.id, name: s.name, icon: s.icon, kind: "section" as const, hint: s.mood, seg: s })),
+  ];
+}
+export const laneName = (space: Space, id: string) => (id === INBOX ? "Unsorted" : id === REVIEW ? "Not sure" : space.segments.find((s) => s.id === id)?.name ?? "Unsorted");
+
 export const ENERGY = ["", "Background", "Easy", "Groove", "Dance", "Peak"] as const;
 
 /** A song as found in Apple Music (or Deezer, until it is matched to Apple Music). */

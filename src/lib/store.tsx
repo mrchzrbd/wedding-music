@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { freshSpace } from "./defaults";
-import { uid, type Person, type Space } from "./model";
+import { INBOX, REVIEW, uid, type Person, type Space } from "./model";
 
 /**
  * One shared JSON document, synced through /api/space with a revision number.
@@ -193,7 +193,11 @@ function safe(f: Mutation, s: Space) {
 
 function migrate(s: Partial<Space>): Space {
   const base = freshSpace();
-  return { ...base, ...s, settings: { ...base.settings, ...(s.settings ?? {}) } } as Space;
+  const m = { ...base, ...s, settings: { ...base.settings, ...(s.settings ?? {}) } } as Space;
+  const ids = new Set([INBOX, REVIEW, ...m.segments.map((x) => x.id)]);
+  // "maybe" became its own column; songs from a removed section go back to Unsorted
+  m.items = m.items.map((i) => (i.status === "maybe" ? { ...i, status: "in", segment: REVIEW } : ids.has(i.segment) ? i : { ...i, segment: INBOX }));
+  return m;
 }
 
 export function useStore() {
