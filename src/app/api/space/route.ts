@@ -22,7 +22,8 @@ function headers(extra: Record<string, string> = {}) {
 }
 
 export async function GET() {
-  if (!URL_ || !KEY) return NextResponse.json({ error: "not configured" }, { status: 501 });
+  // says which settings are missing (never their values), to make setup easy to check
+  if (!URL_ || !KEY) return NextResponse.json({ error: "not configured", missing: [!URL_ && "SUPABASE_URL", !KEY && "SUPABASE_SERVICE_ROLE_KEY"].filter(Boolean) }, { status: 501 });
   const r = await fetch(`${URL_}/rest/v1/${TABLE}?id=eq.${encodeURIComponent(SPACE)}&select=data,rev`, {
     headers: headers(),
     cache: "no-store",
