@@ -50,8 +50,16 @@ export async function GET(req: Request) {
     switch (kind) {
       case "playlists": {
         if (!q) return fail("q needed", 400);
-        const j = await dz<{ data: DzPlaylist[] }>(`/search/playlist?q=${encodeURIComponent(q)}&limit=${Math.min(24, Number(u.get("limit")) || 12)}`);
-        return cached({ playlists: j.data.filter((p) => p.nb_tracks >= 8).map(playlist) }, HOUR * 6);
+        const j = await dz<{ data: DzPlaylist[] }>(`/search/playlist?q=${encodeURIComponent(q)}&limit=${Math.min(40, (Number(u.get("limit")) || 12) * 2)}`);
+        // people copy the same playlist; keep one of each
+        const seen = new Set<string>();
+        const list = j.data.filter((p) => {
+          const k = norm(p.title) + "|" + p.picture_medium;
+          if (p.nb_tracks < 8 || seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        return cached({ playlists: list.map(playlist) }, HOUR * 6);
       }
       case "playlist": {
         if (!id) return fail("id needed", 400);
