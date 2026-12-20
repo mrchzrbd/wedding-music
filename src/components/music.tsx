@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Face, Menu, MenuItem, cx } from "./ui";
 import { useActions, useAvoid, useStore } from "@/lib/store";
+import { useOpenSong as useOpenSongSafe } from "./SongSheet";
 import { usePlayer } from "@/lib/player";
 import { guessLang } from "@/lib/lang";
 import { ENERGY, LANG, LANGS, MOMENTS, UNSORTED, UNSURE, autoPlace, bannedMatch, boardById, boardOfList, findDuplicate, fmtDur, laneName, lanes, listById, mapList, score, sectionsOf, tagsOf, uid, type Lang, type Song, type Track } from "@/lib/model";
@@ -437,3 +438,83 @@ export function SongRow({ song, n, queue, label, lane, handle, onOpen }: { song:
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/*  One way to add, everywhere: a row with one big button              */
+/* ------------------------------------------------------------------ */
+/** Where new songs go, remembered per person. */
+export function useTarget() {
+  const [target, setT] = useState<string>(UNSORTED);
+  useEffect(() => {
+    const t = localStorage.getItem("wm.target");
+    if (t) setT(t);
+  }, []);
+  const set = (t: string) => {
+    setT(t);
+    try {
+      localStorage.setItem("wm.target", t);
+    } catch {
+      /* ignore */
+    }
+  };
+  return [target, set] as const;
+}
+
+/**
+ * A song found on Apple Music. Tap the cover to listen; tap Add once and it
+ * goes into `target`. Already there shows a tick (tap for details).
+ */
+export function FindRow({ track, queue, target, lang, sub, small }: { track: Track; queue?: Track[]; target: string; lang?: Lang; sub?: ReactNode; small?: boolean }) {
+  const { space } = useStore();
+  const add = useAddTrack();
+  const openSong = useOpenSongSafe();
+  const [busy, setBusy] = useState(false);
+  const dup = findDuplicate(space, track);
+  const list = listById(space, target);
+  const here = !!dup && (target === UNSORTED || (target === UNSURE ? !!dup.unsure : !!list?.songs.includes(dup.id)));
+  const ban = bannedMatch(space, track);
+  const name = laneName(space, target);
+  const where = dup ? [...sectionsOf(space, dup.id).map((g) => g.name)] : [];
+  return (
+    <div className={cx("flex items-center gap-3 rounded-[var(--radius-md)] px-2 hover:bg-white/70", small ? "py-1" : "py-1.5")}>
+      <Artwork track={track} queue={queue} size={small ? 40 : 48} />
+      <div className="min-w-0 flex-1">
+        <p className={cx("truncate font-semibold leading-tight", small ? "text-[14px]" : "text-[15px]")}>{track.title}</p>
+        <p className="truncate text-[13px] text-ink-3">
+          {track.artist}
+          {track.year ? ` · ${track.year}` : ""}
+          {lang && !small ? ` · ${LANG[lang].short}` : ""}
+        </p>
+        {ban ? (
+          <p className="flex items-center gap-1 text-[12.5px] font-semibold text-brick">
+            <Icon name="ban" size={12} /> On the avoid list
+          </p>
+        ) : dup && !here ? (
+          <p className="truncate text-[12.5px] text-sage-700">Already in {where.length ? where.join(", ") : "Unsorted"}</p>
+        ) : (
+          sub
+        )}
+      </div>
+      {here ? (
+        <button className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-sage-50 px-3.5 text-[14px] font-semibold text-sage-700" onClick={() => dup && openSong(dup.id)} title="Added. Tap for details">
+          <Icon name="check" size={16} /> {small ? "" : "Added"}
+        </button>
+      ) : (
+        <button
+          className={cx("inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-colors disabled:opacity-60", ban ? "bg-white text-ink-2 ring-1 ring-line" : "bg-sage-700 text-ivory hover:bg-sage-800")}
+          disabled={busy}
+          aria-label={`Add ${track.title} to ${name}`}
+          onClick={async () => {
+            setBusy(true);
+            await add(track, target, { lang });
+            setBusy(false);
+          }}
+        >
+          {busy ? <span className="spinner" /> : <Icon name="plus" size={16} />}
+          {small ? "" : "Add"}
+        </button>
+      )}
+    </div>
+  );
+}
+

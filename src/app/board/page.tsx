@@ -67,48 +67,48 @@ export default function BoardPage() {
 
   return (
     <div>
-      {/* the boards: same songs, sorted by moment, language, genre, decade or anything you make */}
-      <div className="-mx-4 mb-3 flex items-center gap-2 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6" role="tablist" aria-label="Boards">
-        {all.map((b) => {
-          const on = b.id === board.id;
-          const todo = laneSongs(space, UNSORTED, b.id).length;
-          return (
-            <button
-              key={b.id}
-              role="tab"
-              aria-selected={on}
-              onClick={() => pickBoard(b.id)}
-              className={cx("flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-[14.5px] font-semibold transition-colors", on ? "bg-ink text-ivory shadow-[var(--shadow-2)]" : "bg-white text-ink-2 shadow-[var(--shadow-1)] hover:text-ink")}
-            >
-              <Icon name={b.icon as IconName} size={16} />
-              {b.name}
-              {todo > 0 && <span className={cx("num rounded-full px-1.5 text-[11px] font-bold", on ? "bg-white/20" : "bg-ink/8 text-ink-3")} title={`${todo} songs not sorted on this board`}>{todo}</span>}
-            </button>
-          );
-        })}
-        <button onClick={() => setNewBoard(true)} className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border-2 border-dashed border-line px-3.5 text-[14px] font-medium text-ink-3 hover:border-sage-400 hover:text-sage-700">
-          <Icon name="plus" size={15} /> New board
-        </button>
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[180px] flex-1 md:max-w-xs">
-          <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-3" />
-          <input className="field !h-10 !rounded-full !pl-10 text-[14.5px]" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter the board" aria-label="Filter the board" />
+      {/* one toolbar: how to sort the songs, then filter, view and settings */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="-mx-4 flex min-w-0 items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:mx-0 md:px-0" role="tablist" aria-label="Sort songs by">
+          <span className="mr-1 shrink-0 text-[13.5px] text-ink-3">Sort by</span>
+          {all.map((b) => {
+            const on = b.id === board.id;
+            const todo = laneSongs(space, UNSORTED, b.id).length;
+            return (
+              <button
+                key={b.id}
+                role="tab"
+                aria-selected={on}
+                onClick={() => pickBoard(b.id)}
+                className={cx("flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-colors", on ? "bg-ink text-ivory" : "bg-white text-ink-2 shadow-[var(--shadow-1)] hover:text-ink")}
+              >
+                {b.kind === "moments" ? "Moment" : b.kind === "language" ? "Language" : b.kind === "genre" ? "Genre" : b.kind === "decade" ? "Decade" : b.name}
+                {todo > 0 && <span className={cx("num rounded-full px-1.5 text-[11px] font-bold", on ? "bg-white/20" : "bg-ink/8 text-ink-3")} title={`${todo} songs not sorted this way yet`}>{todo}</span>}
+              </button>
+            );
+          })}
+          <button onClick={() => setNewBoard(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/5 hover:text-ink" aria-label="New way to sort" title="New way to sort (e.g. Vibe)">
+            <Icon name="plus" size={17} />
+          </button>
         </div>
-        <BoardMenu board={board} onManage={() => setManage(true)} onDeleted={() => pickBoard(MOMENTS)} />
-        <span className="flex-1" />
-        <div className="flex rounded-full bg-white p-1 shadow-[var(--shadow-1)]" role="tablist" aria-label="View">
-          {VIEWS.map((v) => (
-            <button key={v.id} role="tab" aria-selected={view === v.id} title={v.hint} onClick={() => setView(v.id)} className={cx("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] font-medium transition-colors", view === v.id ? "bg-ink text-ivory" : "text-ink-2 hover:text-ink")}>
-              <Icon name={v.icon} size={15} />
-              <span className={view === v.id ? "hidden sm:inline" : "hidden lg:inline"}>{v.label}</span>
-            </button>
-          ))}
+        <span className="hidden flex-1 md:block" />
+        <div className="flex w-full items-center justify-end gap-2 md:w-auto">
+          <div className="relative hidden min-w-0 flex-1 md:block md:w-52 md:flex-none">
+            <Icon name="filter" size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-3" />
+            <input className="field !h-9 !rounded-full !pl-9 text-[14px]" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter songs" aria-label="Filter songs" />
+          </div>
+          <div className="flex shrink-0 rounded-full bg-white p-0.5 shadow-[var(--shadow-1)]" role="tablist" aria-label="View">
+            {VIEWS.map((v) => (
+              <button key={v.id} role="tab" aria-selected={view === v.id} title={`${v.label}: ${v.hint}`} aria-label={v.label} onClick={() => setView(v.id)} className={cx("grid h-8 w-9 place-items-center rounded-full transition-colors", view === v.id ? "bg-ink text-ivory" : "text-ink-2 hover:text-ink")}>
+                <Icon name={v.icon} size={15} />
+              </button>
+            ))}
+          </div>
+          <BoardMenu board={board} onManage={() => setManage(true)} onDeleted={() => pickBoard(MOMENTS)} />
+          <button className="btn btn-accent btn-sm shrink-0" onClick={() => search.open()}>
+            <Icon name="plus" size={15} /> <span className="hidden sm:inline">Add songs</span>
+          </button>
         </div>
-        <button className="btn btn-accent btn-sm" onClick={() => search.open()}>
-          <Icon name="plus" size={15} /> <span className="hidden sm:inline">Add songs</span>
-        </button>
       </div>
 
       <div key={view + board.id} style={{ animation: "fade 220ms var(--ease-out) both" }}>
@@ -132,8 +132,8 @@ function BoardMenu({ board, onManage, onDeleted }: { board: BoardInfo; onManage:
     <>
       <Menu
         trigger={(open) => (
-          <button className="btn btn-ghost btn-sm" onClick={open}>
-            <Icon name="settings" size={15} /> <span className="hidden sm:inline">{board.name}</span>
+          <button className="icon-btn h-9 w-9 shrink-0" onClick={open} aria-label={`${board.name} settings`} title="Columns and sorting settings">
+            <Icon name="dots" size={17} />
           </button>
         )}
       >
@@ -146,7 +146,7 @@ function BoardMenu({ board, onManage, onDeleted }: { board: BoardInfo; onManage:
                 <MenuItem icon="bolt" onClick={() => { close(); const n = s.autofill(board.id); toast(n ? `Sorted ${n} songs` : "Nothing to sort: no song matched a column's rule", { tone: n ? "success" : undefined }); }}>Sort unsorted songs now</MenuItem>
               </>
             )}
-            <MenuItem icon="edit" onClick={() => (close(), onManage())}>Rename, reorder, delete boards</MenuItem>
+            <MenuItem icon="edit" onClick={() => (close(), onManage())}>Rename, reorder, delete sortings</MenuItem>
             {custom && <MenuItem icon="trash" danger onClick={() => (close(), setDel(true))}>Delete this board</MenuItem>}
           </>
         )}
@@ -188,16 +188,16 @@ function NewBoard({ open, onClose, onMade }: { open: boolean; onClose: () => voi
     <Modal
       open={open}
       onClose={onClose}
-      title="New board"
+      title="New way to sort"
       size="sm"
       footer={
         <>
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" disabled={!name.trim()} onClick={() => onMade(s.addBoard(name.trim(), list.length ? list : ["Column 1"]))}>Create board</button>
+          <button className="btn btn-primary" disabled={!name.trim()} onClick={() => onMade(s.addBoard(name.trim(), list.length ? list : ["Column 1"]))}>Create</button>
         </>
       }
     >
-      <p className="mb-3 text-[14.5px] text-ink-2">Another way to sort the same songs. Every song can sit on every board.</p>
+      <p className="mb-3 text-[14.5px] text-ink-2">Another way to sort the same songs, as columns. Nothing moves on the other sortings.</p>
       <div className="mb-3 flex flex-wrap gap-1.5">
         {PRESETS.map((p) => (
           <button key={p.name} className="chip !h-8 !text-[13px]" onClick={() => (setName(p.name === "Blank" ? "" : p.name), setCats(p.cats.join("\n")))}>{p.name}</button>
@@ -221,7 +221,7 @@ function ManageBoards({ open, onClose }: { open: boolean; onClose: () => void })
   const s = useSections();
   const all = boards(space);
   return (
-    <Sheet open={open} onClose={onClose} title="Boards" subtitle="Each board sorts the same songs a different way. Changes save for everyone.">
+    <Sheet open={open} onClose={onClose} title="Ways to sort" subtitle="Each one sorts the same songs differently. Changes save for everyone.">
       <ul className="grid gap-2">
         {all.map((b, i) => (
           <li key={b.id} className="flex items-center gap-2 rounded-[var(--radius-md)] bg-white px-3 py-2.5 shadow-[var(--shadow-1)]">

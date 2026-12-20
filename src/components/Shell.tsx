@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Face, Sheet, Toasts, cx } from "./ui";
@@ -18,9 +18,9 @@ import { TriageProvider } from "./Triage";
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/board", label: "Board", icon: "board" },
-  { href: "/discover", label: "Discover", icon: "sparkle" },
-  { href: "/avoid", label: "Avoid", icon: "ban" },
+  { href: "/find", label: "Find songs", icon: "search" },
   { href: "/sheet", label: "DJ sheet", icon: "file" },
+  { href: "/avoid", label: "Avoid", icon: "ban" },
 ];
 const isOn = (href: string, path: string) => (href === "/" ? path === "/" : href === "/board" ? path.startsWith("/board") || path.startsWith("/p/") : path.startsWith(href));
 
@@ -31,8 +31,14 @@ export const useSearch = () => useContext(SearchCtx);
 export function Shell({ children }: { children: ReactNode }) {
   const { ready, me, space, sync } = useStore();
   const path = usePathname();
-  const [search, setSearch] = useState<{ open: boolean; segment?: string; q?: string }>({ open: false });
-  const open = useCallback((segment?: string, q?: string) => setSearch({ open: true, segment, q }), []);
+  const router = useRouter();
+  // every "add songs" in the app goes to the one Find page, already pointed at the right place
+  const open = useCallback((segment?: string, q?: string) => {
+    const u = new URLSearchParams();
+    if (segment) u.set("to", segment);
+    if (q) u.set("q", q);
+    router.push(`/find${u.size ? `?${u}` : ""}`);
+  }, [router]);
   const segFromPath = path.startsWith("/p/") ? decodeURIComponent(path.split("/")[2]) : undefined;
   const pending = laneSongs(space, UNSORTED).length;
 
@@ -79,11 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </nav>
             <div className="ml-auto flex items-center gap-2">
               <SyncDot state={sync} />
-              <button className="btn btn-sm btn-accent" onClick={() => open(segFromPath)}>
-                <Icon name="search" size={16} />
-                <span className="hidden sm:inline">Find songs</span>
-                <kbd className="hidden rounded bg-white/20 px-1.5 text-[11px] lg:inline">/</kbd>
-              </button>
+
               <Link href="/team" aria-label="You and the team">
                 <Face p={me} size={34} />
               </Link>
@@ -106,7 +108,6 @@ export function Shell({ children }: { children: ReactNode }) {
             })}
           </div>
         </nav>
-        <SearchSheet state={search} onClose={() => setSearch({ open: false })} />
         <Toasts />
       </div>
       </TriageProvider>
@@ -296,107 +297,3 @@ function PlayerBar() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Find songs                                                         */
-/* ------------------------------------------------------------------ */
-function SearchSheet({ state, onClose }: { state: { open: boolean; segment?: string; q?: string }; onClose: () => void }) {
-  const { space } = useStore();
-  const [q, setQ] = useState("");
-  const [res, setRes] = useState<Track[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [segment, setSegment] = useState<string | undefined>(state.segment);
-  const lanesList = lanes(space);
-  const input = useRef<HTMLInputElement>(null);
-  const seq = useRef(0);
-
-  useEffect(() => {
-    if (!state.open) return;
-    setSegment(state.segment);
-    setQ(state.q ?? "");
-    if (!state.q) setRes(null);
-  }, [state.open, state.segment, state.q]);
-
-  useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) {
-      setRes(null);
-      setErr(null);
-      return;
-    }
-    const n = ++seq.current;
-    setBusy(true);
-    const t = setTimeout(async () => {
-      try {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(term)}&cc=${space.settings.country}`);
-        const j = await r.json();
-        if (n !== seq.current) return;
-        if (!r.ok) throw new Error(j.error ?? "Search failed");
-        setRes(j.tracks);
-        setErr(null);
-      } catch (e) {
-        if (n === seq.current) setErr(String((e as Error).message ?? e));
-      } finally {
-        if (n === seq.current) setBusy(false);
-      }
-    }, 280);
-    return () => clearTimeout(t);
-  }, [q, space.settings.country]);
-
-  const starters = STARTERS.filter((s) => !segment || s.segment === segment || STARTERS.filter((x) => x.segment === segment).length < 2).slice(0, 14);
-
-  return (
-    <Sheet open={state.open} onClose={onClose} wide title="Find songs" subtitle={segment ? `Adding to ${laneName(space, segment)}` : "Search Apple Music, or paste a song link. Pick where it goes with Add."}>
-      <div className="sticky top-0 z-10 -mx-1 bg-ivory px-1 pb-3">
-        <div className="relative">
-          <Icon name="search" className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-ink-3" />
-          <input
-            ref={input}
-            autoFocus
-            className="field !h-12 !rounded-full !pl-11 text-[16px]"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Song, artist, or an Apple Music link"
-            aria-label="Search Apple Music"
-          />
-          {busy && <span className="spinner absolute top-1/2 right-4 -translate-y-1/2 text-ink-3" />}
-        </div>
-        <div className="scroll-x mt-2.5 flex gap-1.5">
-          <button className="chip !h-8 !text-[13px]" data-on={!segment} onClick={() => setSegment(undefined)}>
-            Choose per song
-          </button>
-          {lanesList.map((s) => (
-            <button key={s.id} className="chip !h-8 !text-[13px]" data-on={segment === s.id} onClick={() => setSegment(s.id)}>
-              {s.name}
-            </button>
-          ))}
-        </div>
-      </div>
-      {err && <p className="rounded-[var(--radius-md)] bg-brick-50 px-4 py-3 text-[14.5px] text-brick">Apple Music search didn&apos;t answer ({err}). Try again in a moment.</p>}
-      {!res && !err && (
-        <div>
-          <p className="eyebrow mt-2 mb-2">Ideas to start from</p>
-          <div className="flex flex-wrap gap-2">
-            {starters.map((s) => (
-              <button key={s.q} className="chip" onClick={() => setQ(s.q)}>
-                <span className="h-2 w-2 rounded-full" style={{ background: LANG[s.lang].color }} />
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-6 text-[14px] text-ink-3">
-            Tip: in Apple Music, tap ··· on a song, then Share, then Copy Link, and paste it here.
-          </p>
-        </div>
-      )}
-      {res && res.length === 0 && <p className="py-8 text-center text-ink-3">Nothing on Apple Music for “{q}”.</p>}
-      {res && res.length > 0 && (
-        <div className="-mx-2 grid gap-0.5">
-          {res.map((t) => (
-            <TrackLine key={t.key} track={t} queue={res} lang={guessLang(t)} right={<AddButton track={t} lane={segment} />} />
-          ))}
-        </div>
-      )}
-    </Sheet>
-  );
-}

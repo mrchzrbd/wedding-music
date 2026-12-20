@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { Icon, type IconName } from "@/components/Icon";
 import { Bar, Face, cx } from "@/components/ui";
-import { AddButton, Artwork, TrackLine, Votes } from "@/components/music";
+import { Artwork, FindRow, Votes, useTarget } from "@/components/music";
 import { SuggestionList } from "@/components/Suggest";
 import { useOpenSong } from "@/components/SongSheet";
 import { useReview } from "@/components/Triage";
 import { useStore } from "@/lib/store";
 import { useAppleSearch } from "@/lib/useAppleSearch";
 import { guessLang } from "@/lib/lang";
-import { MOMENTS, UNSORTED, UNSURE, bannedMatch, boards, fmtMin, laneSongs, totalMs } from "@/lib/model";
+import { MOMENTS, UNSORTED, UNSURE, bannedMatch, boards, fmtMin, laneName, laneSongs, totalMs } from "@/lib/model";
 
 /** Home: what needs doing, in order, plus a search box that adds songs right here. */
 export default function Home() {
@@ -82,8 +82,8 @@ export default function Home() {
           <section>
             <div className="mb-1 flex items-end justify-between">
               <h2 className="display text-[24px]">Songs you might want</h2>
-              <Link href="/discover" className="link-more text-[14.5px]">
-                <span>Discover</span>
+              <Link href="/find" className="link-more text-[14.5px]">
+                <span>Find songs</span>
                 <Icon name="arrowRight" size={14} />
               </Link>
             </div>
@@ -151,6 +151,7 @@ export default function Home() {
 /** Search Apple Music right on the home page; Add files it straight away. */
 function QuickAdd() {
   const { space } = useStore();
+  const [target] = useTarget();
   const [q, setQ] = useState("");
   const { res, err, busy } = useAppleSearch(q, space.settings.country);
   return (
@@ -168,9 +169,11 @@ function QuickAdd() {
         <div className="card mt-2 max-h-[420px] overflow-y-auto p-1.5" style={{ animation: "fade-up 200ms var(--ease-out) both" }}>
           {res.length === 0 && <p className="py-6 text-center text-ink-3">Nothing on Apple Music for “{q}”.</p>}
           {res.slice(0, 12).map((t) => (
-            <TrackLine key={t.key} track={t} queue={res} lang={guessLang(t)} right={<AddButton track={t} />} />
+            <FindRow key={t.key} track={t} queue={res} target={target} lang={guessLang(t)} />
           ))}
-          <p className="px-2 pt-1 pb-1.5 text-[12.5px] text-ink-3">Add asks which moment. Language, genre and decade are filled in for you.</p>
+          <p className="px-2 pt-1 pb-1.5 text-[12.5px] text-ink-3">
+            Adding to <b className="font-semibold text-ink-2">{laneName(space, target)}</b>. <Link href={`/find?q=${encodeURIComponent(q)}`} className="font-semibold text-sage-700 hover:underline">Change where songs go</Link>
+          </p>
         </div>
       )}
     </div>

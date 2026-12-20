@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "../Icon";
 import { Bar, Menu, MenuItem, Modal, cx } from "../ui";
 import { InlineName, SectionDetails, useSections } from "../SectionTools";
-import { Artwork, SectionChips, SongMenu, TagDots, useAddTrack } from "../music";
+import { Artwork, FindRow, SectionChips, SongMenu, TagDots } from "../music";
 import { useSuggestions } from "../Suggest";
 import { useAppleSearch } from "@/lib/useAppleSearch";
 import { STARTERS } from "@/lib/defaults";
@@ -37,7 +37,8 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const all = lanes(space, board);
+  // on Language/Genre/Decade an empty Unsorted column is just noise
+  const all = lanes(space, board).filter((l) => !(board !== MOMENTS && l.kind === "unsorted" && laneSongs(space, UNSORTED, board).length === 0));
   const b = boardById(space, board);
   const noun = b.kind === "moments" ? "moment" : "column";
   const activeSong = active ? space.songs.find((s) => s.id === parse(active).song) : null;
@@ -60,7 +61,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setActive(null)}>
-      <nav className="-mx-4 mb-2 flex gap-1 overflow-x-auto px-4 pb-1 md:-mx-6 md:px-6" aria-label="Jump to a column">
+      <nav className="-mx-4 mb-2 flex gap-1 overflow-x-auto px-4 pb-1 md:hidden" aria-label="Jump to a column">
         {all.map((l) => {
           const n = laneSongs(space, l.id, board).length;
           return (
@@ -95,7 +96,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
         <p className="text-[15px] text-ink-2">Its songs stay in the library and on the other boards. Any with no other {noun} on this board go back to Unsorted.</p>
       </Modal>
       <p className="mt-1 text-[13px] text-ink-3">
-        Drag songs between columns. + on a column searches Apple Music and adds straight into it. Click a name to rename it{b.kind === "moments" ? ", the time line to change times and minutes" : ""}, and ··· for everything else.
+        Drag a song to move it, or tap it to choose. + on a column finds songs for it. Tap a column&apos;s name to rename it{b.kind === "moments" ? ", its time to change it" : ""}.
       </p>
     </DndContext>
   );
@@ -121,7 +122,7 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
       ref={setNodeRef}
       id={`col-${lane.id}`}
       className={cx(
-        "snap-start flex h-[calc(100svh-370px)] min-h-[380px] w-[292px] shrink-0 flex-col md:h-[calc(100svh-300px)] rounded-[var(--radius-lg)] transition-colors md:w-[304px]",
+        "snap-start flex h-[calc(100svh-370px)] min-h-[380px] w-[calc(100vw-56px)] max-w-[340px] shrink-0 flex-col md:h-[calc(100svh-250px)] md:w-[296px] rounded-[var(--radius-lg)] transition-colors md:w-[304px]",
         lane.kind === "unsorted" ? "bg-ink/[.06]" : lane.kind === "unsure" ? "bg-ochre-50" : "bg-sand/50",
         isOver && "ring-2 ring-sage-500",
       )}
@@ -234,7 +235,7 @@ function ColumnFinder({ lane, board, songs, onClose }: { lane: Lane; board: stri
           {shown.length === 0 && <p className="px-1 py-3 text-center text-[13px] text-ink-3">Nothing for “{q}”.</p>}
           <ul className="mt-1 max-h-[300px] overflow-y-auto overscroll-contain">
             {shown.map((t) => (
-              <FoundRow key={t.key} track={t} queue={shown} lane={lane} />
+              <FindRow key={t.key} track={t} queue={shown} target={lane.id} small />
             ))}
           </ul>
         </>
@@ -243,30 +244,6 @@ function ColumnFinder({ lane, board, songs, onClose }: { lane: Lane; board: stri
   );
 }
 
-function FoundRow({ track, queue, lane }: { track: Track; queue: Track[]; lane: Lane }) {
-  const { space } = useStore();
-  const add = useAddTrack();
-  const [busy, setBusy] = useState(false);
-  const dup = findDuplicate(space, track);
-  const here = dup && (lane.kind === "unsorted" ? true : lane.kind === "unsure" ? dup.unsure : !!listById(space, lane.id)?.songs.includes(dup.id));
-  const ban = bannedMatch(space, track);
-  return (
-    <li className="flex items-center gap-2 rounded-[8px] px-1 py-1 hover:bg-ivory">
-      <Artwork track={track} size={34} queue={queue} />
-      <div className="min-w-0 flex-1 leading-tight">
-        <p className="truncate text-[13px] font-semibold">{track.title}</p>
-        <p className={cx("truncate text-[12px]", ban ? "font-semibold text-brick" : "text-ink-3")}>{ban ? "On the avoid list" : `${track.artist}${track.year ? ` · ${track.year}` : ""}`}</p>
-      </div>
-      {here ? (
-        <span className="grid h-8 w-8 place-items-center text-sage-600" aria-label="Added"><Icon name="check" size={16} /></span>
-      ) : (
-        <button className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-sage-700 text-ivory hover:bg-sage-800 disabled:opacity-50" disabled={busy} aria-label={`Add ${track.title} to ${lane.name}`} onClick={async () => (setBusy(true), await add(track, lane.id, { quiet: true }), setBusy(false))}>
-          {busy ? <span className="spinner" /> : <Icon name="plus" size={15} />}
-        </button>
-      )}
-    </li>
-  );
-}
 
 function AddColumn({ board }: { board: string }) {
   const sections = useSections();
@@ -328,11 +305,11 @@ function Card({ song, lane, overlay, board = MOMENTS }: { song: Song; lane: stri
           <span className="truncate">{song.track.title}</span>
         </p>
         <p className="truncate text-[12.5px] text-ink-3">{song.track.artist}</p>
-        <div className="mt-0.5 flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: LANG[song.lang].color }} title={LANG[song.lang].short} />
-          {song.unsure && <Icon name="alert" size={11} className="text-ochre" aria-label="Not sure" />}
-          {s !== 0 && <span className={cx("num text-[11px] font-semibold", s > 0 ? "text-sage-700" : "text-brick")}>{s > 0 ? `+${s}` : s}</span>}
-          {ban && <Icon name="ban" size={11} className="text-brick" aria-label="On the avoid list" />}
+        <div className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
+          {board !== "b-lang" && <span className="inline-flex items-center gap-1 text-[11.5px] text-ink-3"><span className="h-1.5 w-1.5 rounded-full" style={{ background: LANG[song.lang].color }} />{LANG[song.lang].short}</span>}
+          {song.unsure && <span className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-[#6e4f12]"><Icon name="alert" size={11} />Not sure</span>}
+          {s !== 0 && <span className={cx("num inline-flex items-center gap-0.5 text-[11.5px] font-semibold", s > 0 ? "text-sage-700" : "text-brick")} title="Votes"><Icon name={s > 0 ? "thumbUp" : "thumbDown"} size={11} />{Math.abs(s)}</span>}
+          {ban && <span className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-brick"><Icon name="ban" size={11} />Avoid</span>}
           <span className="flex min-w-0 gap-1 overflow-hidden">
             {board === MOMENTS ? (lane === UNSORTED ? <TagDots song={song} max={1} /> : <SectionChips song={song} except={lane === UNSURE ? undefined : lane} max={1} />) : <SectionChips song={song} max={1} />}
           </span>
