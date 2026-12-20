@@ -15,7 +15,7 @@ import { MOMENTS, UNSORTED, UNSURE, bannedMatch, boards, fmtMin, laneName, laneS
 
 /** Home: what needs doing, in order, plus a search box that adds songs right here. */
 export default function Home() {
-  const { space, me } = useStore();
+  const { space, me, sync } = useStore();
   const review = useReview();
   const days = Math.ceil((new Date(`${space.date}T16:00:00`).getTime() - Date.now()) / 86_400_000);
   const hour = new Date().getHours();
@@ -45,6 +45,15 @@ export default function Home() {
         </h1>
         <QuickAdd />
       </section>
+
+      {sync === "local" && (
+        <p className="-mt-4 flex items-start gap-3 rounded-[var(--radius-md)] bg-ochre-50 px-4 py-3 text-[14.5px] text-[#6e4f12]">
+          <Icon name="alert" size={18} className="mt-0.5 shrink-0" />
+          <span>
+            <b className="font-semibold">Only saved on this device.</b> Shared saving isn&apos;t switched on yet, so others won&apos;t see your changes. It needs the Supabase keys in Vercel (see the README).
+          </span>
+        </p>
+      )}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid content-start gap-8">

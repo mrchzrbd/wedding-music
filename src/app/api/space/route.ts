@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 const URL_ = process.env.SUPABASE_URL;
-const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_KEY;
 const SPACE = process.env.MUSIC_SPACE_ID || "wedding";
 const TABLE = "music_space";
 

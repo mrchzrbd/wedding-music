@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defaultGroups, freshSpace } from "./defaults";
-import { UNSORTED, UNSURE, autoPlace, laneName, listById, mapAllLists, mapList, uid, type Banned, type Person, type Song, type Space } from "./model";
+import { UNSORTED, UNSURE, allLists, autoPlace, findDuplicate, laneName, listById, mapAllLists, mapList, uid, type Banned, type Person, type Song, type Space } from "./model";
 
 /**
  * One shared JSON document, synced through /api/space with a revision number.
@@ -27,7 +27,7 @@ interface Ctx {
 }
 
 const C = createContext<Ctx | null>(null);
-const LS = "wm.space.v1", ME = "wm.me";
+const LS = "wm.space.v1", ME = "wm.me", SYNCED = "wm.synced";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [space, setSpace] = useState<Space>(freshSpace);
@@ -36,6 +36,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [meId, setMeId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const rev = useRef<number>(0);
+  const joined = useRef(false);
+  const flushRef = useRef<() => void>(() => {});
   const remote = useRef<boolean>(false);
   const pending = useRef<Mutation[]>([]);
   const flushing = useRef(false);
@@ -61,6 +63,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as { data: Space | null; rev: number };
       remote.current = true;
+      // first time this device meets the shared library: bring along anything added here before sharing was on
+      if (!joined.current) {
+        joined.current = true;
+        let synced = false;
+        try {
+          synced = !!localStorage.getItem(SYNCED);
+          localStorage.setItem(SYNCED, "1");
+        } catch {
+          /* ignore */
+        }
+        const mine = spaceRef.current;
+        if (!synced && (mine.songs.length || mine.people.length || mine.banned.length)) {
+          const local = mine;
+          rev.current = j.rev ?? 0;
+          const join: Mutation = (s) => mergeLocal(s, local);
+          const base = j.data ? migrate(j.data) : local;
+          const next = j.data ? join(base) : base;
+          spaceRef.current = next;
+          setSpace(next);
+          pending.current.push(j.data ? join : (x) => x);
+          setTimeout(() => flushRef.current(), 50);
+          return;
+        }
+      }
       if (pending.current.length) return; // our own edits are on their way
       if (j.data && j.rev !== rev.current) {
         rev.current = j.rev;
@@ -76,7 +102,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const local = localStorage.getItem(LS);
-      if (local) setSpace(migrate(JSON.parse(local)));
+      if (local) {
+        const m = migrate(JSON.parse(local));
+        spaceRef.current = m; // so the first sync sees this device's songs
+        setSpace(m);
+      }
       setMeId(localStorage.getItem(ME));
     } catch {
       /* private mode */
@@ -86,7 +116,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // keep in step with the others: poll while the tab is visible
   useEffect(() => {
-    const t = setInterval(() => document.visibilityState === "visible" && !pending.current.length && load(), 8000);
+    const t = setInterval(() => document.visibilityState === "visible" && !pending.current.length && load(), 4000);
     const v = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", v);
     return () => {
@@ -141,6 +171,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  flushRef.current = flush;
   const meRef = useRef<string | null>(null);
   meRef.current = meId;
 
@@ -211,6 +242,22 @@ function migrate(raw: any): Space {
     banned: raw.banned ?? [],
     activity: raw.activity ?? [],
   });
+}
+
+/** Add what this device had on its own (people, songs and where they were filed) into the shared library. */
+function mergeLocal(remote: Space, local: Space): Space {
+  let n: Space = {
+    ...remote,
+    people: [...remote.people, ...local.people.filter((p) => !remote.people.some((x) => x.id === p.id))],
+    banned: [...remote.banned, ...local.banned.filter((b) => !remote.banned.some((x) => x.id === b.id))],
+  };
+  const localLists = allLists(local);
+  for (const song of local.songs) {
+    if (n.songs.some((x) => x.id === song.id) || findDuplicate(n, song.track)) continue;
+    n = { ...n, songs: [...n.songs, song] };
+    for (const l of localLists) if (l.songs.includes(song.id) && listById(n, l.id)) n = mapList(n, l.id, (xs) => [...xs, song.id]);
+  }
+  return n;
 }
 
 /** Older libraries had no Language/Genre/Decade boards: build them and sort every song in. */
