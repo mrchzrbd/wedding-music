@@ -103,7 +103,10 @@ export async function GET(req: Request) {
         return cached({ artists }, HOUR * 12);
       }
       case "releases": {
-        const j = await dz<{ data: { id: number; title: string; cover_medium: string; artist: { name: string }; release_date?: string }[] }>(`/editorial/0/releases?limit=24`, HOUR * 6);
+        type A = { data: { id: number; title: string; cover_medium: string; artist: { name: string }; release_date?: string }[] };
+        let j = await dz<A>(`/editorial/0/releases?limit=24`, HOUR * 6).catch(() => ({ data: [] }) as A);
+        // the editorial feed is sometimes empty: fall back to the top albums chart
+        if (!j.data?.length) j = await dz<A>(`/chart/0/albums?limit=24`, HOUR * 6);
         return cached({ albums: j.data.map((a) => ({ id: a.id, title: a.title, cover: a.cover_medium, by: a.artist?.name, date: a.release_date })) }, HOUR * 6);
       }
       case "album": {

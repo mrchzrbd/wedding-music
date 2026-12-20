@@ -151,7 +151,7 @@ function Browse({ target, onArtist, onPlaylist, onAlbum, onGenre }: { target: st
         <Charts target={target} />
         <Genres onOpen={onGenre} />
       </div>
-      <Covers title="New releases" url="/api/browse?kind=releases" pick={(j: { albums: PL[] }) => j.albums} onOpen={onAlbum} />
+      <Covers title="New and popular albums" url="/api/browse?kind=releases" pick={(j: { albums: PL[] }) => j.albums} onOpen={onAlbum} />
       <Covers title="Popular playlists" url="/api/browse?kind=hotplaylists" pick={(j: { playlists: PL[] }) => j.playlists} onOpen={onPlaylist} />
     </div>
   );
