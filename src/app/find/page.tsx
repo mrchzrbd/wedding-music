@@ -25,6 +25,8 @@ export default function Find() {
   const { res, err, busy } = useAppleSearch(q, space.settings.country);
   const [artist, setArtist] = useState<number | null>(null);
   const [playlist, setPlaylist] = useState<number | null>(null);
+  const [album, setAlbum] = useState<number | null>(null);
+  const [genre, setGenre] = useState<{ id: number; name: string } | null>(null);
 
   // /find?to=dinner&q=fairuz from anywhere in the app
   useEffect(() => {
@@ -84,10 +86,12 @@ export default function Find() {
           </aside>
         </div>
       ) : (
-        <Browse target={target} onSearch={(x) => setQ(x)} onArtist={setArtist} onPlaylist={setPlaylist} />
+        <Browse target={target} onSearch={(x) => setQ(x)} onArtist={setArtist} onPlaylist={setPlaylist} onAlbum={setAlbum} onGenre={setGenre} />
       )}
       <ArtistSheet id={artist} target={target} onClose={() => setArtist(null)} onArtist={setArtist} />
       <PlaylistSheet id={playlist} target={target} onClose={() => setPlaylist(null)} />
+      <PlaylistSheet id={album} kind="album" target={target} onClose={() => setAlbum(null)} />
+      <GenreSheet genre={genre} target={target} onClose={() => setGenre(null)} onPlaylist={setPlaylist} />
     </div>
   );
 }
@@ -129,39 +133,101 @@ function TargetPicker({ target, onChange }: { target: string; onChange: (t: stri
   );
 }
 
-/** What to show before typing: wedding playlists, songs and artists like yours, charts. */
-function Browse({ target, onSearch, onArtist, onPlaylist }: { target: string; onSearch: (q: string) => void; onArtist: (id: number) => void; onPlaylist: (id: number) => void }) {
+/** What to show before typing, like Apple Music's Browse: For you, top songs, new releases, playlists, genres. */
+function Browse({ target, onArtist, onPlaylist, onAlbum, onGenre }: { target: string; onSearch: (q: string) => void; onArtist: (id: number) => void; onPlaylist: (id: number) => void; onAlbum: (id: number) => void; onGenre: (g: { id: number; name: string }) => void }) {
   const { space } = useStore();
-  const seg = space.segments.find((g) => g.id === target);
-  const base = seg && seg.songs.length ? laneSongs(space, seg.id) : space.songs;
-  const ideas = useMemo(() => {
-    const mine = STARTERS.filter((s) => s.segment === target);
-    return [...mine, ...STARTERS.filter((s) => s.segment !== target)].slice(0, 12);
-  }, [target]);
   return (
-    <div className="grid gap-10">
-      <WeddingPlaylists target={target} onOpen={onPlaylist} />
+    <div className="grid gap-12">
+      {space.songs.length > 0 && (
+        <section>
+          <h2 className="display mb-3 text-[26px]">For you</h2>
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <Like songs={space.songs} target={target} title="Songs that fit your list" />
+            <SimilarArtists onOpen={onArtist} />
+          </div>
+        </section>
+      )}
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <div className="grid min-w-0 content-start gap-10">
-          <Like songs={base} target={target} title={seg && seg.songs.length ? `Suggested for ${seg.name}` : "Suggested for you"} />
-          <Charts target={target} />
-        </div>
-        <aside className="grid min-w-0 content-start gap-10">
-          <SimilarArtists onOpen={onArtist} />
-          <section>
-            <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-3 uppercase">Quick searches</h2>
-            <div className="flex flex-wrap gap-2">
-              {ideas.map((s) => (
-                <button key={s.q} className="chip" onClick={() => onSearch(s.q)}>
-                  <span className="h-2 w-2 rounded-full" style={{ background: LANG[s.lang].color }} />
-                  {s.label}
+        <Charts target={target} />
+        <Genres onOpen={onGenre} />
+      </div>
+      <Covers title="New releases" url="/api/browse?kind=releases" pick={(j: { albums: PL[] }) => j.albums} onOpen={onAlbum} />
+      <Covers title="Popular playlists" url="/api/browse?kind=hotplaylists" pick={(j: { playlists: PL[] }) => j.playlists} onOpen={onPlaylist} />
+    </div>
+  );
+}
+
+function Covers<J>({ title, url, pick, onOpen }: { title: string; url: string; pick: (j: J) => PL[]; onOpen: (id: number) => void }) {
+  const { data, err } = useLive<J>(url);
+  const items = data ? pick(data) : null;
+  if (err) return null;
+  return (
+    <section>
+      <h2 className="display mb-3 text-[26px]">{title}</h2>
+      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-4 md:px-0 lg:grid-cols-6 xl:grid-cols-8">
+        {!items && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-square w-[150px] shrink-0 md:w-auto" />)}
+        {items?.slice(0, 16).map((p) => (
+          <button key={p.id} onClick={() => onOpen(p.id)} className="group w-[150px] shrink-0 text-left md:w-auto">
+            <span className="block aspect-square overflow-hidden rounded-[var(--radius-md)] bg-sand shadow-[var(--shadow-1)] transition-shadow group-hover:shadow-[var(--shadow-3)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.cover} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+            </span>
+            <span className="mt-1.5 block truncate text-[14px] font-semibold">{p.title}</span>
+            <span className="block truncate text-[12.5px] text-ink-3">{p.by ?? (p.count ? `${p.count} songs` : "")}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const GENRE_TONES = ["#c2643c", "#758a52", "#4f86a3", "#b7862c", "#8a5480", "#a8432f", "#24485a", "#5d6e41"];
+function Genres({ onOpen }: { onOpen: (g: { id: number; name: string }) => void }) {
+  const { data } = useLive<{ genres: { id: number; name: string; picture: string }[] }>("/api/browse?kind=genres");
+  return (
+    <section>
+      <h2 className="display mb-3 text-[26px]">Browse by genre</h2>
+      <div className="grid grid-cols-2 gap-2">
+        {!data && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-16" />)}
+        {data?.genres.slice(0, 16).map((g, i) => (
+          <button key={g.id} onClick={() => onOpen(g)} className="relative h-16 overflow-hidden rounded-[var(--radius-md)] px-3 text-left text-[14.5px] font-semibold text-white transition-transform hover:scale-[1.02]" style={{ background: GENRE_TONES[i % GENRE_TONES.length] }}>
+            <span className="relative z-10">{g.name}</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={g.picture} alt="" loading="lazy" className="absolute -right-3 -bottom-3 h-16 w-16 rotate-[18deg] rounded-[8px] object-cover opacity-80 shadow-[var(--shadow-2)]" />
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function GenreSheet({ genre, target, onClose, onPlaylist }: { genre: { id: number; name: string } | null; target: string; onClose: () => void; onPlaylist: (id: number) => void }) {
+  const { data, err } = useLive<{ tracks: Track[]; playlists: PL[] }>(genre ? `/api/browse?kind=genre&id=${genre.id}` : null);
+  return (
+    <Sheet open={!!genre} onClose={onClose} wide title={genre?.name ?? ""} subtitle="Top songs and playlists right now">
+      {err && <p className="text-ink-3">This genre isn&apos;t loading right now.</p>}
+      {!data && !err && <Rows />}
+      {data && (
+        <div className="grid gap-6">
+          {data.playlists.length > 0 && (
+            <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+              {data.playlists.slice(0, 10).map((p) => (
+                <button key={p.id} onClick={() => onPlaylist(p.id)} className="w-[120px] shrink-0 text-left">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.cover} alt="" loading="lazy" className="aspect-square w-full rounded-[var(--radius-md)] bg-sand object-cover shadow-[var(--shadow-1)]" />
+                  <span className="mt-1 block truncate text-[13px] font-semibold">{p.title}</span>
                 </button>
               ))}
             </div>
-          </section>
-        </aside>
-      </div>
-    </div>
+          )}
+          <div className="-mx-2 grid">
+            {data.tracks.map((t) => (
+              <FindRow key={t.key} track={t} queue={data.tracks} target={target} lang={guessLang(t)} small />
+            ))}
+          </div>
+        </div>
+      )}
+    </Sheet>
   );
 }
 
@@ -195,58 +261,6 @@ function useLive<T>(url: string | null) {
 interface PL { id: number; title: string; cover: string; count: number; by?: string }
 interface AR { id: number; name: string; picture: string; fans?: number; because?: string }
 
-const THEMES: { label: string; q: string; for?: string[] }[] = [
-  { label: "Lebanese wedding", q: "lebanese wedding", for: ["entrance", "party"] },
-  { label: "Zaffe", q: "zaffe", for: ["entrance"] },
-  { label: "Dabke", q: "dabke", for: ["dabke"] },
-  { label: "Armenian wedding", q: "armenian wedding", for: ["dabke"] },
-  { label: "Arabic hits", q: "arabic hits" },
-  { label: "Soirée française", q: "soirée française", for: ["party"] },
-  { label: "Mariage", q: "mariage" },
-  { label: "Wedding party", q: "wedding party", for: ["party", "last"] },
-  { label: "First dance", q: "first dance wedding", for: ["first-dance", "slow"] },
-  { label: "Dinner jazz", q: "dinner jazz", for: ["dinner"] },
-  { label: "Cocktail lounge", q: "cocktail lounge", for: ["cocktail"] },
-  { label: "Ceremony", q: "wedding ceremony", for: ["ceremony"] },
-  { label: "Sunday brunch", q: "sunday brunch", for: ["brunch"] },
-];
-
-function WeddingPlaylists({ target, onOpen }: { target: string; onOpen: (id: number) => void }) {
-  const first = THEMES.find((t) => t.for?.includes(target)) ?? THEMES[0];
-  const [theme, setTheme] = useState(first.q);
-  useEffect(() => setTheme(first.q), [first.q]);
-  const { data, err } = useLive<{ playlists: PL[] }>(`/api/browse?kind=playlists&q=${encodeURIComponent(theme)}&limit=16`);
-  return (
-    <section>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="mr-1 text-[13px] font-semibold tracking-wide text-ink-3 uppercase">Playlists to dig through</h2>
-        <div className="-mx-4 flex w-full gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:w-auto sm:flex-wrap sm:px-0">
-          {THEMES.map((t) => (
-            <button key={t.q} className="chip !h-8 shrink-0 !text-[13px]" data-on={theme === t.q} onClick={() => setTheme(t.q)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {err && <p className="py-4 text-[14.5px] text-ink-3">Playlists aren&apos;t loading right now.</p>}
-      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-4 md:px-0 lg:grid-cols-6 xl:grid-cols-8">
-        {!data && !err && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-square w-[150px] shrink-0 md:w-auto" />)}
-        {data?.playlists.map((p) => (
-          <button key={p.id} onClick={() => onOpen(p.id)} className="group w-[150px] shrink-0 text-left md:w-auto">
-            <span className="block aspect-square overflow-hidden rounded-[var(--radius-md)] bg-sand shadow-[var(--shadow-1)] transition-shadow group-hover:shadow-[var(--shadow-3)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.cover} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
-            </span>
-            <span className="mt-1.5 block truncate text-[14px] font-semibold">{p.title}</span>
-            <span className="num block truncate text-[12.5px] text-ink-3">{p.count} songs{p.by ? ` · ${p.by}` : ""}</span>
-          </button>
-        ))}
-        {data && data.playlists.length === 0 && <p className="py-4 text-[14.5px] text-ink-3">No playlists for that one.</p>}
-      </div>
-    </section>
-  );
-}
-
 function SimilarArtists({ onOpen }: { onOpen: (id: number) => void }) {
   const { space } = useStore();
   const top = useMemo(() => {
@@ -259,7 +273,7 @@ function SimilarArtists({ onOpen }: { onOpen: (id: number) => void }) {
   if (!top.length) return null;
   return (
     <section>
-      <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-3 uppercase">Artists you might like</h2>
+      <h2 className="mb-1 text-[13px] font-semibold tracking-wide text-ink-3 uppercase">Artists you might like</h2>
       {!data ? <Rows n={3} /> : <ArtistList artists={list.slice(0, 8)} onOpen={onOpen} />}
     </section>
   );
@@ -335,11 +349,11 @@ function PlaylistResults({ q, onOpen }: { q: string; onOpen: (id: number) => voi
   );
 }
 
-function PlaylistSheet({ id, target, onClose }: { id: number | null; target: string; onClose: () => void }) {
+function PlaylistSheet({ id, target, onClose, kind = "playlist" }: { id: number | null; target: string; onClose: () => void; kind?: "playlist" | "album" }) {
   const { space } = useStore();
   const player = usePlayer();
   const add = useAddTrack();
-  const { data, err } = useLive<{ playlist: PL & { description?: string }; tracks: Track[] }>(id ? `/api/browse?kind=playlist&id=${id}` : null);
+  const { data, err } = useLive<{ playlist: PL & { description?: string }; tracks: Track[] }>(id ? `/api/browse?kind=${kind}&id=${id}` : null);
   const [adding, setAdding] = useState<{ done: number; of: number } | null>(null);
   const tracks = (data?.tracks ?? []).filter((t) => !bannedMatch(space, t));
   const fresh = tracks.filter((t) => !findDuplicate(space, t));
@@ -352,7 +366,7 @@ function PlaylistSheet({ id, target, onClose }: { id: number | null; target: str
     setAdding(null);
   };
   return (
-    <Sheet open={id != null} onClose={onClose} wide title={data?.playlist.title ?? "Playlist"} subtitle={data ? `${data.playlist.count} songs${data.playlist.by ? ` · by ${data.playlist.by}` : ""} · Deezer` : ""}>
+    <Sheet open={id != null} onClose={onClose} wide title={data?.playlist.title ?? "Playlist"} subtitle={data ? `${kind === "album" ? "Album" : "Playlist"} · ${data.playlist.count} songs${data.playlist.by ? ` · ${kind === "album" ? "" : "by "}${data.playlist.by}` : ""}` : ""}>
       {err && <p className="text-ink-3">This playlist isn&apos;t loading right now.</p>}
       {!data && !err && <Rows />}
       {data && (
@@ -462,7 +476,7 @@ function Like({ songs, target, title }: { songs: ReturnType<typeof laneSongs>; t
 }
 
 function Charts({ target }: { target: string }) {
-  const [cc, setCc] = useState("lb");
+  const [cc, setCc] = useState("fr");
   const [rows, setRows] = useState<Track[] | null>(null);
   const [err, setErr] = useState(false);
   const [all, setAll] = useState(false);
@@ -485,7 +499,7 @@ function Charts({ target }: { target: string }) {
   return (
     <section>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="mr-1 text-[13px] font-semibold tracking-wide text-ink-3 uppercase">Top songs this week</h2>
+        <h2 className="display mr-2 text-[26px]">Top songs</h2>
         {[...CHARTS, { cc: "world", label: "Worldwide" }].map((c) => (
           <button key={c.cc} className={cx("chip !h-8 !text-[13px]")} data-on={cc === c.cc} onClick={() => (setCc(c.cc), setAll(false))}>
             {c.label}

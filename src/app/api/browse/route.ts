@@ -12,6 +12,7 @@ import { norm, type Track } from "@/lib/model";
  *   ?kind=artist&id=123                    top songs + similar artists
  *   ?kind=similar&names=Fairuz|Stromae     artists like the ones you have
  *   ?kind=chart                            what's hot worldwide right now
+ *   ?kind=releases | album&id | genres | genre&id | hotplaylists
  */
 export const maxDuration = 20;
 
@@ -100,6 +101,29 @@ export async function GET(req: Request) {
         );
         const artists = [...seen.values()].sort((a, b) => b.n - a.n).slice(0, 12).map((x) => ({ ...x.a, because: x.because }));
         return cached({ artists }, HOUR * 12);
+      }
+      case "releases": {
+        const j = await dz<{ data: { id: number; title: string; cover_medium: string; artist: { name: string }; release_date?: string }[] }>(`/editorial/0/releases?limit=24`, HOUR * 6);
+        return cached({ albums: j.data.map((a) => ({ id: a.id, title: a.title, cover: a.cover_medium, by: a.artist?.name, date: a.release_date })) }, HOUR * 6);
+      }
+      case "album": {
+        if (!id) return fail("id needed", 400);
+        const a = await dz<{ id: number; title: string; cover_medium: string; nb_tracks: number; artist: { name: string }; release_date?: string; tracks: { data: DzTrack[] } }>(`/album/${id}`);
+        const tracks = a.tracks.data.map((t) => ({ ...track(t), artwork: t.album?.cover_medium ?? a.cover_medium, album: a.title }));
+        return cached({ playlist: { id: a.id, title: a.title, cover: a.cover_medium, count: a.nb_tracks, by: a.artist?.name }, tracks }, HOUR * 12);
+      }
+      case "genres": {
+        const j = await dz<{ data: { id: number; name: string; picture_medium: string }[] }>(`/genre`, HOUR * 24);
+        return cached({ genres: j.data.filter((g) => g.id !== 0).map((g) => ({ id: g.id, name: g.name, picture: g.picture_medium })) }, HOUR * 24);
+      }
+      case "genre": {
+        if (!id) return fail("id needed", 400);
+        const [t, p] = await Promise.all([dz<{ data: DzTrack[] }>(`/chart/${id}/tracks?limit=40`, HOUR * 3), dz<{ data: DzPlaylist[] }>(`/chart/${id}/playlists?limit=12`, HOUR * 6).catch(() => ({ data: [] }))]);
+        return cached({ tracks: t.data.map(track), playlists: p.data.map(playlist) }, HOUR * 3);
+      }
+      case "hotplaylists": {
+        const j = await dz<{ data: DzPlaylist[] }>(`/chart/0/playlists?limit=16`, HOUR * 6);
+        return cached({ playlists: j.data.map(playlist) }, HOUR * 6);
       }
       case "chart": {
         const j = await dz<{ data: DzTrack[] }>(`/chart/0/tracks?limit=30`, HOUR * 3);
