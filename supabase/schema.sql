@@ -8,3 +8,5 @@ create table if not exists public.music_space (
 );
 -- Only the app's server (service role key) may read or write.
 alter table public.music_space enable row level security;
+-- Newer Supabase projects don't give the server key access to new tables by default:
+grant select, insert, update, delete on table public.music_space to service_role;
