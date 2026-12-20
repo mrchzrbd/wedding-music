@@ -38,6 +38,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   // on Language/Genre/Decade an empty Unsorted column is just noise
+  const scroller = useBoardScroll();
   const all = lanes(space, board).filter((l) => !(board !== MOMENTS && l.kind === "unsorted" && laneSongs(space, UNSORTED, board).length === 0));
   const b = boardById(space, board);
   const noun = b.kind === "moments" ? "moment" : "column";
@@ -73,11 +74,14 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
           );
         })}
       </nav>
-      <div className="scroll-x snap-x md:snap-none -mx-4 flex scroll-px-4 gap-3 px-4 pb-4 md:-mx-6 md:scroll-px-6 md:px-6">
+      <div className="relative">
+      <ScrollArrows el={scroller} />
+      <div ref={scroller} className="board-scroll snap-x md:snap-none -mx-4 flex scroll-px-4 gap-3 px-4 pb-3 md:-mx-6 md:scroll-px-6 md:px-6">
         {all.map((l) => (
           <Column key={l.id} lane={l} board={board} filter={filter} onDetails={setDetails} onDelete={setDel} />
         ))}
         <AddColumn board={board} />
+      </div>
       </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}>{activeSong ? <Card song={activeSong} lane={parse(active!).lane} board={board} overlay /> : null}</DragOverlay>
       <SectionDetails id={details} onClose={() => setDetails(null)} />
@@ -200,6 +204,92 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
   );
 }
 
+/**
+ * Sideways scrolling that works with any mouse:
+ * the normal wheel scrolls the board sideways (unless it's over a column that can still scroll),
+ * and dragging empty space pans it, like Trello.
+ */
+function useBoardScroll() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
+      // let a column's own list scroll first
+      let n = e.target as HTMLElement | null;
+      while (n && n !== el) {
+        if (n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) {
+          const atTop = n.scrollTop <= 0, atEnd = n.scrollTop + n.clientHeight >= n.scrollHeight - 1;
+          if (!(e.deltaY < 0 && atTop) && !(e.deltaY > 0 && atEnd)) return;
+          break;
+        }
+        n = n.parentElement;
+      }
+      e.preventDefault();
+      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+    };
+    let drag: { x: number; left: number } | null = null;
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      const t = e.target as HTMLElement;
+      // only on empty space: not on songs, buttons, inputs or links
+      if (t.closest("[data-card], button, a, input, textarea, select, [role=menu], form")) return;
+      drag = { x: e.clientX, left: el.scrollLeft };
+      el.classList.add("dragging");
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag) return;
+      el.scrollLeft = drag.left - (e.clientX - drag.x);
+    };
+    const up = () => {
+      drag = null;
+      el.classList.remove("dragging");
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+  }, []);
+  return ref;
+}
+
+/** Left/right buttons on computers, shown only when there's more board that way. */
+function ScrollArrows({ el }: { el: React.RefObject<HTMLDivElement | null> }) {
+  const [can, setCan] = useState({ l: false, r: false });
+  useEffect(() => {
+    const n = el.current;
+    if (!n) return;
+    const f = () => setCan({ l: n.scrollLeft > 4, r: n.scrollLeft + n.clientWidth < n.scrollWidth - 4 });
+    f();
+    n.addEventListener("scroll", f, { passive: true });
+    const ro = new ResizeObserver(f);
+    ro.observe(n);
+    return () => (n.removeEventListener("scroll", f), ro.disconnect());
+  }, [el]);
+  const go = (d: number) => el.current?.scrollBy({ left: d * Math.max(300, (el.current?.clientWidth ?? 600) * 0.8), behavior: "smooth" });
+  return (
+    <>
+      {can.l && (
+        <button onClick={() => go(-1)} aria-label="Scroll left" className="absolute top-1/2 -left-3 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white text-ink shadow-[var(--shadow-3)] hover:bg-ivory md:grid">
+          <Icon name="chevronLeft" size={20} />
+        </button>
+      )}
+      {can.r && (
+        <button onClick={() => go(1)} aria-label="Scroll right" className="absolute top-1/2 -right-3 z-10 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white text-ink shadow-[var(--shadow-3)] hover:bg-ivory md:grid">
+          <Icon name="chevronRight" size={20} />
+        </button>
+      )}
+    </>
+  );
+}
+
 /** Search Apple Music from inside a column; every result goes straight in. Empty search shows suggestions for this column. */
 function ColumnFinder({ lane, board, songs, onClose }: { lane: Lane; board: string; songs: Song[]; onClose: () => void }) {
   const { space } = useStore();
@@ -280,7 +370,7 @@ function AddColumn({ board }: { board: string }) {
 function SortableCard({ song, lane, board }: { song: Song; lane: string; board: string }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: lane + SEP + song.id });
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : 1 }} {...attributes} {...listeners} className="touch-manipulation">
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : 1 }} {...attributes} {...listeners} data-card className="touch-manipulation">
       <Card song={song} lane={lane} board={board} />
     </li>
   );
