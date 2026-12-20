@@ -15,7 +15,7 @@ export default function Team() {
   const link = typeof window !== "undefined" ? window.location.origin : "";
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-8">
+    <div className="grid gap-8 lg:grid-cols-2 lg:items-start">
       <div>
         <p className="eyebrow">Team</p>
         <h1 className="display text-[36px] leading-tight md:text-[44px]">Who&apos;s in</h1>

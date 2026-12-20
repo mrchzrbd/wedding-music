@@ -24,7 +24,7 @@ export default function AvoidPage() {
   const has = (b: Partial<Banned>) => space.banned.some((x) => x.kind === b.kind && norm(x.artist ?? "") === norm(b.artist ?? "") && norm(x.title ?? "") === norm(b.title ?? ""));
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div>
       <h1 className="display text-[32px] leading-tight md:text-[40px]">Avoid list</h1>
       <p className="mt-1 max-w-2xl text-[15.5px] text-ink-2">Artists and songs that must not play. They&apos;re flagged in search, never suggested, marked on the board, and printed on the DJ sheet.</p>
 

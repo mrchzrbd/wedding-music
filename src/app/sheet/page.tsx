@@ -72,7 +72,7 @@ export default function Sheet() {
   const total = rows.reduce((a, r) => a + itemMs(r.item), 0);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <div className="flex flex-wrap items-end gap-3 print:hidden">
         <div className="flex-1">
           <p className="eyebrow">For the DJ</p>

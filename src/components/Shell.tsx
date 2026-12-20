@@ -18,9 +18,9 @@ import { TriageProvider } from "./Triage";
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/board", label: "Board", icon: "board" },
+  { href: "/avoid", label: "Avoid", icon: "ban" },
   { href: "/find", label: "Find songs", icon: "search" },
   { href: "/sheet", label: "DJ sheet", icon: "file" },
-  { href: "/avoid", label: "Avoid", icon: "ban" },
 ];
 const isOn = (href: string, path: string) => (href === "/" ? path === "/" : href === "/board" ? path.startsWith("/board") || path.startsWith("/p/") : path.startsWith(href));
 
@@ -54,7 +54,6 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", k);
   }, [open, segFromPath]);
 
-  const wide = path.startsWith("/board");
   if (path === "/join") return <>{children}</>;
   if (!ready) return <Splash />;
   if (!me) return <WhoAreYou />;
@@ -65,7 +64,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <TriageProvider>
       <div className="min-h-svh bg-paper pb-[calc(150px+env(safe-area-inset-bottom))] md:pb-28">
         <header className="sticky top-0 z-30 border-b border-line/70 bg-ivory/85 backdrop-blur-md print:hidden">
-          <div className={cx("mx-auto flex h-16 items-center gap-3 px-4 md:px-6", wide ? "max-w-[1800px]" : "max-w-6xl")}>
+          <div className={cx("mx-auto flex h-16 items-center gap-3 px-4 md:px-6", "max-w-[1680px]")}>
             <Link href="/" className="flex items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-full bg-sage-700 text-ivory">
                 <Icon name="music" size={18} />
@@ -92,7 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className={cx("mx-auto overflow-x-clip px-4 pt-6 md:px-6 md:pt-8", wide ? "max-w-[1800px]" : "max-w-6xl")}>{children}</main>
+        <main className={cx("mx-auto overflow-x-clip px-4 pt-6 md:px-6 md:pt-8", "max-w-[1680px]")}>{children}</main>
         <PlayerBar />
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ivory/95 backdrop-blur-md md:hidden print:hidden" aria-label="Main">
           <div className="grid grid-cols-5">

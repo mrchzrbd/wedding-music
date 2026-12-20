@@ -16,7 +16,7 @@ export default function PlaylistPage() {
   const i = all.findIndex((l) => l.id === id);
   const prev = all[i - 1], next = all[i + 1];
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <div className="mb-3 flex items-center gap-2 text-[14px] text-ink-3">
         <Link href={`/board?b=${board}`} className="inline-flex items-center gap-1 hover:text-ink">
           <Icon name="chevronLeft" size={16} /> Board
