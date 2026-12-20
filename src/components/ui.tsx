@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -23,15 +24,49 @@ function Portal({ children }: { children: ReactNode }) {
   return el ? createPortal(children, el) : null;
 }
 
+let locks = 0;
 function useLockScroll(on: boolean) {
   useEffect(() => {
     if (!on) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const root = document.documentElement;
+    if (locks++ === 0) {
+      root.style.overflow = "hidden";
+      document.body.style.overflow = "hidden";
+    }
     return () => {
-      document.body.style.overflow = prev;
+      if (--locks === 0) {
+        root.style.overflow = "";
+        document.body.style.overflow = "";
+      }
     };
   }, [on]);
+}
+
+/**
+ * Keeps --vvh (visible height), --vvt (top offset) and --kb (keyboard height) on <html>,
+ * so sheets and dialogs sit above the iPhone keyboard instead of behind it.
+ */
+export function useViewportVars() {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const root = document.documentElement.style;
+    const set = () => {
+      const h = vv ? vv.height : window.innerHeight;
+      const top = vv ? vv.offsetTop : 0;
+      root.setProperty("--vvh", `${h}px`);
+      root.setProperty("--vvt", `${top}px`);
+      root.setProperty("--kb", `${Math.max(0, window.innerHeight - h - top)}px`);
+    };
+    set();
+    vv?.addEventListener("resize", set);
+    vv?.addEventListener("scroll", set);
+    window.addEventListener("resize", set);
+    return () => {
+      vv?.removeEventListener("resize", set);
+      vv?.removeEventListener("scroll", set);
+      window.removeEventListener("resize", set);
+    };
+  }, []);
 }
 
 function useEscape(on: boolean, fn: () => void) {
@@ -139,6 +174,8 @@ export function Sheet({
   const panelStyle: CSSProperties = desktop
     ? { animation: closing ? "drawer-in 240ms var(--ease-in-out) reverse both" : "drawer-in 320ms var(--ease-out) both" }
     : {
+        bottom: "var(--kb, 0px)",
+        maxHeight: "calc(var(--vvh, 100dvh) - 24px)",
         transform: drag ? `translateY(${drag}px)` : undefined,
         animation: closing ? "sheet-up 240ms var(--ease-in-out) reverse both" : "sheet-up 340ms var(--ease-out) both",
       };
@@ -162,7 +199,7 @@ export function Sheet({
             "absolute flex flex-col bg-ivory shadow-[var(--shadow-3)] outline-none",
             desktop
               ? cx("inset-y-2 right-2 rounded-[var(--radius-xl)]", wide ? "w-[min(720px,calc(100vw-16px))]" : "w-[min(480px,calc(100vw-16px))]")
-              : "inset-x-0 bottom-0 max-h-[92svh] rounded-t-[var(--radius-xl)]",
+              : "inset-x-0 rounded-t-[var(--radius-xl)]",
           )}
         >
           {!desktop && (
@@ -191,8 +228,8 @@ export function Sheet({
               <Icon name="close" />
             </button>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 md:px-6">{children}</div>
-          {footer && <footer className="safe-bottom border-t border-line px-5 py-3 md:px-6">{footer}</footer>}
+          <div className={cx("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 md:px-6", footer ? "pb-5" : "pb-[calc(20px+env(safe-area-inset-bottom))]")}>{children}</div>
+          {footer && <footer className="border-t border-line px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] md:px-6 md:pb-3">{footer}</footer>}
         </div>
       </div>
     </Portal>
@@ -227,14 +264,14 @@ export function Modal({
   const w = size === "sm" ? "max-w-[420px]" : size === "lg" ? "max-w-[760px]" : "max-w-[560px]";
   return (
     <Portal>
-      <div className="fixed inset-0 z-50 grid place-items-center p-3 md:p-6">
+      <div className="fixed inset-x-0 top-[var(--vvt,0px)] z-50 grid h-[var(--vvh,100dvh)] place-items-center overscroll-contain p-3 md:p-6">
         <div className="absolute inset-0 bg-ink/40 backdrop-blur-[3px]" style={{ animation: closing ? "fade 180ms reverse both" : "fade 200ms both" }} onClick={onClose} />
         <div
           ref={trap}
           role="dialog"
           aria-modal="true"
           tabIndex={-1}
-          className={cx("relative max-h-[92svh] w-full overflow-y-auto rounded-[var(--radius-xl)] bg-ivory shadow-[var(--shadow-3)] outline-none", w)}
+          className={cx("relative max-h-full w-full overflow-y-auto overscroll-contain rounded-[var(--radius-xl)] bg-ivory shadow-[var(--shadow-3)] outline-none", w)}
           style={{ animation: closing ? "modal-in 160ms var(--ease-in-out) reverse both" : "modal-in 260ms var(--ease-out) both" }}
         >
           {bare ? (
@@ -265,7 +302,7 @@ export function Modal({
 export function Toasts() {
   const { toasts, dismissToast } = useStore();
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(150px+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-3 md:bottom-28">
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--chrome-b,72px)+12px)] z-[60] flex flex-col items-center gap-2 px-3 md:bottom-28">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -321,13 +358,20 @@ export function Empty({ icon = "music", title, body, action }: { icon?: IconName
   );
 }
 
-/** A small anchored menu. */
+/** A small anchored menu. On phones it opens as a bottom action sheet so it is never cut off. */
 export function Menu({ trigger, children, align = "right" }: { trigger: (open: () => void, isOpen: boolean) => ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const phone = useMediaQuery("(max-width: 767px)");
+  const [pos, setPos] = useState<CSSProperties>({ visibility: "hidden" });
+  useLockScroll(open && phone);
   useEffect(() => {
     if (!open) return;
-    const h = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const h = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!box.current?.contains(t) && !panel.current?.contains(t)) setOpen(false);
+    };
     const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("pointerdown", h);
     document.addEventListener("keydown", k);
@@ -336,17 +380,65 @@ export function Menu({ trigger, children, align = "right" }: { trigger: (open: (
       document.removeEventListener("keydown", k);
     };
   }, [open]);
+  // desktop: float next to the trigger, flipped/clamped to stay on screen
+  useLayoutEffect(() => {
+    if (!open || phone) return;
+    const place = () => {
+      const r = box.current?.getBoundingClientRect();
+      const p = panel.current;
+      if (!r || !p) return;
+      const vw = window.innerWidth, vh = window.innerHeight, w = p.offsetWidth, h = p.scrollHeight;
+      const below = vh - r.bottom - 12, above = r.top - 12;
+      const up = h > below && above > below;
+      let left = align === "right" ? r.right - w : r.left;
+      left = Math.max(8, Math.min(left, vw - w - 8));
+      setPos(up
+        ? { left, bottom: vh - r.top + 4, maxHeight: above }
+        : { left, top: r.bottom + 4, maxHeight: below });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, phone, align]);
+  useEffect(() => { if (!open) setPos({ visibility: "hidden" }); }, [open]);
+  const close = () => setOpen(false);
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
     <div ref={box} className="relative">
       {trigger(() => setOpen((o) => !o), open)}
-      {open && (
-        <div
-          role="menu"
-          className={cx("absolute top-full z-40 mt-1 min-w-[220px] overflow-hidden rounded-[var(--radius-md)] bg-white py-1.5 shadow-[var(--shadow-3)]", align === "right" ? "right-0" : "left-0")}
-          style={{ animation: "modal-in 160ms var(--ease-out) both" }}
-        >
-          {children(() => setOpen(false))}
-        </div>
+      {open && createPortal(
+        <>
+          {phone ? (
+            <div className="fixed inset-0 z-[70]" onPointerDown={stop} onClick={stop} onKeyDown={stop}>
+              <div className="absolute inset-0 bg-ink/35" style={{ animation: "fade 160ms both" }} onClick={close} />
+              <div
+                ref={panel}
+                className="absolute inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] flex max-h-[min(80dvh,calc(var(--vvh,100dvh)-64px))] flex-col overflow-hidden rounded-[var(--radius-lg)] bg-white shadow-[var(--shadow-3)]"
+                style={{ animation: "sheet-up 260ms var(--ease-out) both" }}
+              >
+                <div role="menu" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2 [&_[role=menuitem]]:min-h-12 [&_[role=menuitem]]:text-[16px]">{children(close)}</div>
+                <button onClick={close} className="m-2 mt-1 flex h-12 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-linen text-[16px] font-semibold">Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <div
+              ref={panel}
+              role="menu"
+              onPointerDown={stop}
+              onClick={stop}
+              onKeyDown={stop}
+              className="fixed z-[70] min-w-[220px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] bg-white py-1.5 shadow-[var(--shadow-3)]"
+              style={{ ...pos, animation: "modal-in 160ms var(--ease-out) both" }}
+            >
+              {children(close)}
+            </div>
+          )}
+        </>,
+        document.body,
       )}
     </div>
   );

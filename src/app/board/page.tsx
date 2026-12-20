@@ -92,7 +92,7 @@ export default function BoardPage() {
           </button>
         </div>
         <span className="hidden flex-1 md:block" />
-        <div className="flex w-full items-center justify-end gap-2 md:w-auto">
+        <div className="flex w-full items-center gap-2 md:w-auto md:justify-end">
           <div className="relative hidden min-w-0 flex-1 md:block md:w-52 md:flex-none">
             <Icon name="filter" size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-3" />
             <input className="field !h-9 !rounded-full !pl-9 text-[14px]" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter songs" aria-label="Filter songs" />
@@ -104,6 +104,7 @@ export default function BoardPage() {
               </button>
             ))}
           </div>
+          <span className="flex-1 md:hidden" />
           <BoardMenu board={board} onManage={() => setManage(true)} onDeleted={() => pickBoard(MOMENTS)} />
           <button className="btn btn-accent btn-sm shrink-0" onClick={() => search.open()}>
             <Icon name="plus" size={15} /> <span className="hidden sm:inline">Add songs</span>

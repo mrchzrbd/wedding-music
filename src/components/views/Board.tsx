@@ -76,7 +76,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
       </nav>
       <div className="relative">
       <ScrollArrows el={scroller} />
-      <div ref={scroller} className="board-scroll snap-x md:snap-none -mx-4 flex scroll-px-4 gap-3 px-4 pb-3 md:-mx-6 md:scroll-px-6 md:px-6">
+      <div ref={scroller} className={cx("board-scroll -mx-4 flex scroll-px-4 gap-3 px-4 pb-3 md:-mx-6 md:scroll-px-6 md:px-6", active ? "snap-none" : "snap-x md:snap-none")}>
         {all.map((l) => (
           <Column key={l.id} lane={l} board={board} filter={filter} onDetails={setDetails} onDelete={setDel} />
         ))}
@@ -99,7 +99,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
       >
         <p className="text-[15px] text-ink-2">Its songs stay in the library and on the other boards. Any with no other {noun} on this board go back to Unsorted.</p>
       </Modal>
-      <p className="mt-1 text-[13px] text-ink-3">
+      <p className="mt-1 hidden text-[13px] text-ink-3 md:block">
         Drag a song to move it, or tap it to choose. + on a column finds songs for it. Tap a column&apos;s name to rename it{b.kind === "moments" ? ", its time to change it" : ""}.
       </p>
     </DndContext>
@@ -126,7 +126,7 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
       ref={setNodeRef}
       id={`col-${lane.id}`}
       className={cx(
-        "snap-start flex h-[calc(100svh-370px)] min-h-[380px] w-[calc(100vw-56px)] max-w-[340px] shrink-0 flex-col md:h-[calc(100svh-250px)] md:w-[296px] rounded-[var(--radius-lg)] transition-colors md:w-[304px]",
+        "snap-start flex h-[var(--board-h,calc(100svh-370px))] min-h-[320px] w-[calc(100vw-56px)] max-w-[340px] shrink-0 flex-col md:h-[calc(100svh-250px)] md:min-h-[380px] rounded-[var(--radius-lg)] transition-colors md:w-[304px]",
         lane.kind === "unsorted" ? "bg-ink/[.06]" : lane.kind === "unsure" ? "bg-ochre-50" : "bg-sand/50",
         isOver && "ring-2 ring-sage-500",
       )}
@@ -184,7 +184,7 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
       </header>
       {finding && <ColumnFinder lane={lane} board={board} songs={all} onClose={() => setFinding(false)} />}
       <SortableContext items={songs.map((s) => lane.id + SEP + s.id)} strategy={verticalListSortingStrategy}>
-        <ol className="flex min-h-12 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2">
+        <ol className="flex min-h-12 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain px-2 pb-2">
           {songs.map((s) => (
             <SortableCard key={s.id} song={s} lane={lane.id} board={board} />
           ))}
@@ -211,6 +211,27 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
  */
 function useBoardScroll() {
   const ref = useRef<HTMLDivElement>(null);
+  // phone: columns fill exactly the space between the toolbar and the tab bar,
+  // so the page itself never scrolls and only one thing moves under your thumb
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      if (window.innerWidth >= 768) return el.style.removeProperty("--board-h");
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const chrome = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--chrome-b")) || 72;
+      el.style.setProperty("--board-h", `${Math.round(window.innerHeight - top - chrome - 36)}px`);
+    };
+    fit();
+    const t = setTimeout(fit, 300);
+    window.addEventListener("resize", fit);
+    window.addEventListener("chrome-change", fit);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("chrome-change", fit);
+    };
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -323,7 +344,7 @@ function ColumnFinder({ lane, board, songs, onClose }: { lane: Lane; board: stri
         <>
           {!q.trim() && <p className="mt-2 px-1 text-[11.5px] font-semibold tracking-wide text-ink-3 uppercase">Like what&apos;s in here</p>}
           {shown.length === 0 && <p className="px-1 py-3 text-center text-[13px] text-ink-3">Nothing for “{q}”.</p>}
-          <ul className="mt-1 max-h-[300px] overflow-y-auto overscroll-contain">
+          <ul className="mt-1 max-h-[300px] overflow-y-auto overscroll-y-contain">
             {shown.map((t) => (
               <FindRow key={t.key} track={t} queue={shown} target={lane.id} small />
             ))}
@@ -370,7 +391,7 @@ function AddColumn({ board }: { board: string }) {
 function SortableCard({ song, lane, board }: { song: Song; lane: string; board: string }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: lane + SEP + song.id });
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : 1 }} {...attributes} {...listeners} data-card className="touch-manipulation">
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : 1 }} {...attributes} {...listeners} data-card className="touch-manipulation select-none [-webkit-touch-callout:none]">
       <Card song={song} lane={lane} board={board} />
     </li>
   );

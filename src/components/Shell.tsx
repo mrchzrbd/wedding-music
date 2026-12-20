@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
-import { Face, Sheet, Toasts, cx } from "./ui";
+import { Face, Sheet, Toasts, cx, useViewportVars } from "./ui";
 import { AddButton, TrackLine } from "./music";
 import { useStore } from "@/lib/store";
 import { usePlayer } from "@/lib/player";
@@ -30,7 +30,28 @@ export const useSearch = () => useContext(SearchCtx);
 
 export function Shell({ children }: { children: ReactNode }) {
   const { ready, me, space, sync } = useStore();
+  useViewportVars();
+  const playing = !!usePlayer().current;
   const path = usePathname();
+  // how much of the bottom of a phone screen the tab bar and player cover
+  useEffect(() => {
+    const set = () => {
+      const tops = [...document.querySelectorAll<HTMLElement>("[data-bottom-chrome]")].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top);
+      const v = tops.length ? Math.max(0, Math.round(window.innerHeight - Math.min(...tops))) : 0;
+      const root = document.documentElement.style;
+      if (root.getPropertyValue("--chrome-b") !== `${v}px`) {
+        root.setProperty("--chrome-b", `${v}px`);
+        window.dispatchEvent(new Event("chrome-change"));
+      }
+    };
+    set();
+    const t = setTimeout(set, 400);
+    window.addEventListener("resize", set);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", set);
+    };
+  }, [playing, path, ready, me]);
   const router = useRouter();
   // every "add songs" in the app goes to the one Find page, already pointed at the right place
   const open = useCallback((segment?: string, q?: string) => {
@@ -62,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <SearchCtx.Provider value={{ open }}>
       <SongSheetProvider>
       <TriageProvider>
-      <div className="min-h-svh bg-paper pb-[calc(150px+env(safe-area-inset-bottom))] md:pb-28">
+      <div className="min-h-svh bg-paper pb-[calc(var(--chrome-b,72px)+24px)] md:pb-28">
         <header className="sticky top-0 z-30 border-b border-line/70 bg-ivory/85 backdrop-blur-md print:hidden">
           <div className={cx("mx-auto flex h-16 items-center gap-3 px-4 md:px-6", "max-w-[1680px]")}>
             <Link href="/" className="flex items-center gap-2.5">
@@ -91,9 +112,9 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className={cx("mx-auto overflow-x-clip px-4 pt-6 md:px-6 md:pt-8", "max-w-[1680px]")}>{children}</main>
+        <main className={cx("mx-auto overflow-x-clip px-4 pt-4 md:px-6 md:pt-8", "max-w-[1680px]")}>{children}</main>
         <PlayerBar />
-        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ivory/95 backdrop-blur-md md:hidden print:hidden" aria-label="Main">
+        <nav data-bottom-chrome className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ivory/95 backdrop-blur-md md:hidden print:hidden" aria-label="Main">
           <div className="grid grid-cols-5">
             {NAV.map((n) => {
               const on = isOn(n.href, path);
@@ -236,7 +257,7 @@ function PlayerBar() {
   }, []);
   if (!t) return null;
   return (
-    <div className="fixed inset-x-2 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 md:inset-x-auto md:right-6 md:bottom-5 md:left-1/2 md:w-[min(720px,calc(100vw-48px))] md:-translate-x-1/2 print:hidden" style={{ animation: "toast-in 320ms var(--ease-out) both" }}>
+    <div data-bottom-chrome className="fixed inset-x-2 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 md:inset-x-auto md:right-6 md:bottom-5 md:left-1/2 md:w-[min(720px,calc(100vw-48px))] md:-translate-x-1/2 print:hidden" style={{ animation: "toast-in 320ms var(--ease-out) both" }}>
       <div className="relative overflow-hidden rounded-[var(--radius-lg)] bg-ink text-ivory shadow-[var(--shadow-3)]">
         <button
           className="absolute inset-x-0 top-0 h-1.5 cursor-pointer bg-white/10"
