@@ -83,12 +83,12 @@ export function Table({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
         </div>
       )}
       <div className="card overflow-x-auto">
-        <table className="w-full min-w-[920px] text-[14px]">
+        <table className="w-full min-w-[860px] text-[14px] md:min-w-[920px]">
           <thead className="border-b border-line text-[12.5px] text-ink-3 uppercase tracking-wide">
             <tr>
-              <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} className="h-4 w-4 accent-[var(--color-sage-600)]" /></th>
-              <th className="w-12" />
-              <Th k="title">Song</Th>
+              <th className="sticky left-0 z-10 w-10 bg-white px-3 py-2.5 md:static"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} className="h-4 w-4 accent-[var(--color-sage-600)]" /></th>
+              <th className="hidden w-12 md:table-cell" />
+              <Th k="title" className="sticky left-10 z-10 bg-white shadow-[1px_0_0_var(--color-line)] md:static md:shadow-none">Song</Th>
               <Th k="section">Moments</Th>
               <th className="px-2 py-2.5 text-left font-semibold">Tags</th>
               <Th k="lang">Language</Th>
@@ -103,10 +103,10 @@ export function Table({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
             {rows.map((s) => {
               const by = space.people.find((p) => p.id === s.addedBy);
               return (
-                <tr key={s.id} className={cx("border-b border-line/70 last:border-0 hover:bg-ivory", sel.has(s.id) && "bg-sage-50")}>
-                  <td className="px-3"><input type="checkbox" aria-label={`Select ${s.track.title}`} checked={sel.has(s.id)} onChange={() => toggle(s.id)} className="h-4 w-4 accent-[var(--color-sage-600)]" /></td>
-                  <td className="py-1.5"><Artwork track={s.track} size={38} queue={rows.map((r) => r.track)} label="Library" /></td>
-                  <td className="max-w-[280px] px-2">
+                <tr key={s.id} className={cx("border-b border-line/70 last:border-0 hover:bg-ivory", sel.has(s.id) ? "bg-sage-50" : "bg-white")}>
+                  <td className="sticky left-0 z-10 bg-inherit px-3 md:static"><input type="checkbox" aria-label={`Select ${s.track.title}`} checked={sel.has(s.id)} onChange={() => toggle(s.id)} className="h-4 w-4 accent-[var(--color-sage-600)]" /></td>
+                  <td className="hidden py-1.5 md:table-cell"><Artwork track={s.track} size={38} queue={rows.map((r) => r.track)} label="Library" /></td>
+                  <td className="sticky left-10 z-10 w-[170px] max-w-[170px] bg-inherit px-2 py-1.5 shadow-[1px_0_0_var(--color-line)] md:static md:w-auto md:max-w-[280px] md:shadow-none">
                     <button className="block max-w-full text-left" onClick={() => openSong(s.id)}>
                       <span className="flex items-center gap-1 truncate font-semibold hover:underline">{s.must && <Icon name="star" size={12} className="shrink-0 fill-ochre text-ochre" />}<span className="truncate">{s.track.title}</span></span>
                       <span className="block truncate text-[13px] text-ink-3">{s.track.artist}</span>

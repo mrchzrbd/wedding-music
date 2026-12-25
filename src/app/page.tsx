@@ -178,7 +178,7 @@ function Kpi({ label, value, sub, bar, tone = "sage", href, run }: { label: stri
       <span className="text-[13px] font-medium text-ink-3">{label}</span>
       <span className={cx("num display mt-0.5 block text-[32px] leading-none md:text-[38px]", tone === "clay" && value !== "0" ? "text-clay-700" : "text-ink")}>{value}</span>
       {bar != null && <Bar value={bar} className="mt-2.5" />}
-      <span className="mt-2 block truncate text-[12.5px] text-ink-3">{sub}</span>
+      <span className="mt-2 block text-[12.5px] leading-snug text-ink-3 line-clamp-2">{sub}</span>
     </>
   );
   const cls = "card card-hover block p-4 text-left";
@@ -218,7 +218,7 @@ function QuickAdd() {
     <div>
       <div className="relative">
         <Icon name="search" className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2 text-ink-3" />
-        <input className="field !h-14 !rounded-full !pl-13 text-[16px] shadow-[var(--shadow-2)]" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} placeholder="Add a song: search Apple Music or paste a link" aria-label="Search Apple Music" />
+        <input className="field !h-14 !rounded-full !pl-13 text-[16px] shadow-[var(--shadow-2)]" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} placeholder="Add a song: search or paste a link" aria-label="Search Apple Music" />
         {busy && <span className="spinner absolute top-1/2 right-5 -translate-y-1/2 text-ink-3" />}
         {q && !busy && (
           <button className="icon-btn absolute top-1/2 right-3 h-9 w-9 -translate-y-1/2" onClick={() => setQ("")} aria-label="Clear search"><Icon name="close" size={16} /></button>

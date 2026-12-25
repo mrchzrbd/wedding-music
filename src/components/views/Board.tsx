@@ -62,7 +62,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setActive(null)}>
-      <nav className="-mx-4 mb-2 flex gap-1 overflow-x-auto px-4 pb-1 md:hidden" aria-label="Jump to a column">
+      <nav className="-mx-4 mb-2 flex gap-1 no-scrollbar overflow-x-auto px-4 pb-1 md:hidden" aria-label="Jump to a column">
         {all.map((l) => {
           const n = laneSongs(space, l.id, board).length;
           return (

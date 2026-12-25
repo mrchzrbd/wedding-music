@@ -144,8 +144,10 @@ export function lanes(space: Space, boardId: string = MOMENTS): Lane[] {
 
 export function laneSongs(space: Space, laneId: string, boardId: string = MOMENTS): Song[] {
   if (laneId === UNSORTED) {
-    const placed = new Set(boardById(space, boardId).lists.flatMap((l) => l.songs));
-    return space.songs.filter((s) => !placed.has(s.id)).sort((a, b) => b.addedAt - a.addedAt);
+    const b = boardById(space, boardId);
+    const placed = new Set(b.lists.flatMap((l) => l.songs));
+    // on Moments, a "not sure" song with no moment already sits in Not sure: don't show it twice
+    return space.songs.filter((s) => !placed.has(s.id) && !(b.kind === "moments" && s.unsure)).sort((a, b) => b.addedAt - a.addedAt);
   }
   if (laneId === UNSURE) return space.songs.filter((s) => s.unsure).sort((a, b) => b.addedAt - a.addedAt);
   const l = listById(space, laneId);
@@ -247,4 +249,71 @@ export function clockAdd(hhmm: string, minutes: number) {
   const [h, m] = hhmm.split(":").map(Number);
   const t = (((h * 60 + m + Math.round(minutes)) % 1440) + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Keeps the library tidy whatever happened on the way (double taps, two phones adding the same
+ * song at once, old copies merged in): one copy per song, no song twice in a list, no list
+ * pointing at a song that's gone. Copies are merged, never lost: votes, flags and notes add up
+ * and the merged song stays in every list either copy was in.
+ */
+export function cleanSpace(space: Space): Space {
+  const keep = new Map<string, Song>(); // dedupe key -> kept song
+  const alias = new Map<string, string>(); // dropped id -> kept id
+  const songs: Song[] = [];
+  const near = (a: Track, b: Track) => !a.durationMs || !b.durationMs || Math.abs(a.durationMs - b.durationMs) < 6000;
+  for (const s of space.songs) {
+    if (!s?.id || !s.track) continue;
+    const k1 = "k:" + s.track.key;
+    const k2 = "t:" + dupKey(s.track);
+    const hit = keep.get(k1) ?? (keep.get(k2) && near(keep.get(k2)!.track, s.track) ? keep.get(k2) : undefined);
+    if (hit && hit.id !== s.id) {
+      alias.set(s.id, hit.id);
+      const merged: Song = {
+        ...hit,
+        votes: { ...s.votes, ...hit.votes },
+        unsure: hit.unsure || s.unsure || undefined,
+        must: hit.must || s.must || undefined,
+        note: [hit.note, s.note].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ") || undefined,
+        addedAt: Math.min(hit.addedAt, s.addedAt),
+      };
+      songs[songs.indexOf(hit)] = merged;
+      keep.set(k1, merged).set("k:" + hit.track.key, merged).set("t:" + dupKey(hit.track), merged);
+      continue;
+    }
+    if (alias.has(s.id) || songs.some((x) => x.id === s.id)) continue; // same id twice
+    songs.push(s);
+    keep.set(k1, s);
+    if (!keep.has(k2)) keep.set(k2, s);
+  }
+  const ids = new Set(songs.map((s) => s.id));
+  const fix = (xs: string[]) => {
+    const out: string[] = [];
+    for (const raw of xs ?? []) {
+      const id = alias.get(raw) ?? raw;
+      if (ids.has(id) && !out.includes(id)) out.push(id);
+    }
+    return out;
+  };
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  let changed = songs.length !== space.songs.length;
+  const segments = space.segments.map((g) => {
+    const f = fix(g.songs);
+    if (same(f, g.songs ?? [])) return g;
+    changed = true;
+    return { ...g, songs: f };
+  });
+  const groups = space.groups.map((b) => {
+    let touched = false;
+    const cats = b.cats.map((c) => {
+      const f = fix(c.songs);
+      if (same(f, c.songs ?? [])) return c;
+      touched = true;
+      return { ...c, songs: f };
+    });
+    if (!touched) return b;
+    changed = true;
+    return { ...b, cats };
+  });
+  return changed ? { ...space, songs, segments, groups } : space;
 }

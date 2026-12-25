@@ -69,7 +69,7 @@ export default function BoardPage() {
     <div>
       {/* one toolbar: how to sort the songs, then filter, view and settings */}
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="-mx-4 flex min-w-0 items-center gap-1.5 overflow-x-auto px-4 pb-0.5 md:mx-0 md:px-0" role="tablist" aria-label="Sort songs by">
+        <div className="-mx-4 flex min-w-0 items-center gap-1.5 no-scrollbar overflow-x-auto px-4 pb-0.5 md:mx-0 md:px-0" role="tablist" aria-label="Sort songs by">
           <span className="mr-1 shrink-0 text-[13.5px] text-ink-3">Sort by</span>
           {all.map((b) => {
             const on = b.id === board.id;

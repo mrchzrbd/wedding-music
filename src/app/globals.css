@@ -262,6 +262,8 @@
   .board-scroll::-webkit-scrollbar-thumb { background: rgb(30 34 25 / .25); border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
   .board-scroll::-webkit-scrollbar-thumb:hover { background-color: rgb(30 34 25 / .45); }
   .board-scroll.dragging { cursor: grabbing; user-select: none; }
+  .no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
   .snap-x { scroll-snap-type: x mandatory; }
   .snap-start { scroll-snap-align: start; }
 
@@ -358,4 +360,9 @@
   header.sticky, nav { display: none !important; }
   main { padding: 0 !important; max-width: none !important; }
   .bg-paper { background: white !important; padding-bottom: 0 !important; }
+}
+
+@media (max-width: 767px) {
+  .board-scroll { scrollbar-width: none; }
+  .board-scroll::-webkit-scrollbar { display: none; }
 }

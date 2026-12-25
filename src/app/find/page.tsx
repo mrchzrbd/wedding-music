@@ -164,7 +164,7 @@ function Covers<J>({ title, url, pick, onOpen }: { title: string; url: string; p
   return (
     <section>
       <h2 className="display mb-3 text-[26px]">{title}</h2>
-      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-4 md:px-0 lg:grid-cols-6 xl:grid-cols-8">
+      <div className="-mx-4 flex gap-3 no-scrollbar overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-4 md:px-0 lg:grid-cols-6 xl:grid-cols-8">
         {!items && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-square w-[150px] shrink-0 md:w-auto" />)}
         {items?.slice(0, 16).map((p) => (
           <button key={p.id} onClick={() => onOpen(p.id)} className="group w-[150px] shrink-0 text-left md:w-auto">
@@ -210,7 +210,7 @@ function GenreSheet({ genre, target, onClose, onPlaylist }: { genre: { id: numbe
       {data && (
         <div className="grid gap-6">
           {data.playlists.length > 0 && (
-            <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            <div className="-mx-1 flex gap-3 no-scrollbar overflow-x-auto px-1 pb-1">
               {data.playlists.slice(0, 10).map((p) => (
                 <button key={p.id} onClick={() => onPlaylist(p.id)} className="w-[120px] shrink-0 text-left">
                   {/* eslint-disable-next-line @next/next/no-img-element */}

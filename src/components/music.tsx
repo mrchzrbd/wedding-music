@@ -142,10 +142,24 @@ export function Votes({ song, compact }: { song: Song; compact?: boolean }) {
 /* ------------------------------------------------------------------ */
 /*  Adding songs                                                       */
 /* ------------------------------------------------------------------ */
+/** Songs being added right now, so a second tap while the first is still on its way does nothing. */
+const adding = new Set<string>();
+
 export function useAddTrack() {
   const { space, update, me, toast } = useStore();
   const { del } = useActions();
   return async (track: Track, lane: string = UNSORTED, opts?: { lang?: Lang; quiet?: boolean }) => {
+    if (!me) return null;
+    const flight = track.key || `${track.title}|${track.artist}`;
+    if (adding.has(flight)) return null;
+    adding.add(flight);
+    try {
+      return await addOne(track, lane, opts);
+    } finally {
+      setTimeout(() => adding.delete(flight), 600);
+    }
+  };
+  async function addOne(track: Track, lane: string, opts?: { lang?: Lang; quiet?: boolean }) {
     if (!me) return null;
     const dup = findDuplicate(space, track);
     const target = listById(space, lane);
@@ -184,13 +198,18 @@ export function useAddTrack() {
     // sorted straight onto the Language, Genre and Decade boards
     const auto = autoPlace(space, song, target?.board);
     update(
-      (s) => [lane, ...auto].reduce((n, id) => (listById(n, id) ? mapList(n, id, (xs) => [...xs, song.id]) : n), { ...s, songs: [...s.songs, song] }),
+      (s) => {
+        // someone else (or another tap) added it meanwhile: file that copy instead of making a second one
+        const there = findDuplicate(s, t) ?? findDuplicate(s, track);
+        if (there) return listById(s, lane) ? mapList(s, lane, (xs) => (xs.includes(there.id) ? xs : [...xs, there.id])) : s;
+        return [lane, ...auto].reduce((n, id) => (listById(n, id) ? mapList(n, id, (xs) => (xs.includes(song.id) ? xs : [...xs, song.id])) : n), { ...s, songs: [...s.songs, song] });
+      },
       `added “${t.title}”${target ? ` to ${target.name}` : ""}`,
       song.id,
     );
     if (!opts?.quiet) toast(`Added to ${laneName(space, lane)}`, { tone: "success", action: { label: "Undo", run: () => del(song.id) } });
     return song;
-  };
+  }
 }
 
 /** "+ Add" with a section picker (or straight into `lane`). */
@@ -418,6 +437,7 @@ export function SongRow({ song, n, queue, label, lane, handle, onOpen }: { song:
           {t.durationMs ? ` · ${fmtDur(t.durationMs)}` : ""}
         </p>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
+          {song.unsure && <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-ochre sm:hidden"><Icon name="alert" size={12} /> Not sure</span>}
           <SectionChips song={song} except={lane} />
           {song.note && (
             <span className="inline-flex min-w-0 items-center gap-1 text-[12.5px] text-ink-3 italic">
@@ -430,8 +450,10 @@ export function SongRow({ song, n, queue, label, lane, handle, onOpen }: { song:
         <LangChip lang={song.lang} onChange={(l) => patch(song.id, { lang: l })} small />
         <EnergyDots value={song.energy} onChange={(v) => patch(song.id, { energy: v })} />
       </span>
-      <UnsureFlag song={song} compact />
-      <span onClick={(e) => e.stopPropagation()}>
+      <span className="hidden sm:contents">
+        <UnsureFlag song={song} compact />
+      </span>
+      <span className="shrink-0" onClick={(e) => e.stopPropagation()}>
         <Votes song={song} compact />
       </span>
       <SongMenu song={song} lane={lane} onOpen={onOpen ? () => onOpen(song.id) : undefined} />

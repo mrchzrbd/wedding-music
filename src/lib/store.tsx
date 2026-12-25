@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defaultGroups, freshSpace } from "./defaults";
-import { UNSORTED, UNSURE, allLists, autoPlace, findDuplicate, laneName, listById, mapAllLists, mapList, uid, type Banned, type Person, type Song, type Space } from "./model";
+import { UNSORTED, UNSURE, allLists, cleanSpace, autoPlace, findDuplicate, laneName, listById, mapAllLists, mapList, uid, type Banned, type Person, type Song, type Space } from "./model";
 
 /**
  * One shared JSON document, synced through /api/space with a revision number.
@@ -107,7 +107,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         spaceRef.current = m; // so the first sync sees this device's songs
         setSpace(m);
       }
-      setMeId(localStorage.getItem(ME));
+      const who = localStorage.getItem(ME);
+      setMeId(who);
+      // a returning device opens straight away on its last copy; the shared one follows in a moment
+      if (local && who && localStorage.getItem(SYNCED)) setReady(true);
     } catch {
       /* private mode */
     }
@@ -215,7 +218,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
 function safe(f: Mutation, s: Space) {
   try {
-    return f(s);
+    return cleanSpace(f(s));
   } catch (e) {
     console.error("change skipped", e);
     return s;
@@ -224,6 +227,10 @@ function safe(f: Mutation, s: Space) {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function migrate(raw: any): Space {
+  return cleanSpace(upgrade(raw));
+}
+
+function upgrade(raw: any): Space {
   const base = freshSpace();
   if (!raw || typeof raw !== "object") return base;
   if (raw.v === 3) return { ...base, ...raw, groups: raw.groups ?? base.groups, settings: { ...base.settings, ...(raw.settings ?? {}) } } as Space;
