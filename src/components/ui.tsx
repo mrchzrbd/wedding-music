@@ -131,7 +131,7 @@ function useFocusTrap(open: boolean) {
 }
 
 export function useMediaQuery(q: string) {
-  const [m, setM] = useState(false);
+  const [m, setM] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
   useEffect(() => {
     const mq = window.matchMedia(q);
     setM(mq.matches);

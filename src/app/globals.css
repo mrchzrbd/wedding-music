@@ -366,3 +366,6 @@
   .board-scroll { scrollbar-width: none; }
   .board-scroll::-webkit-scrollbar { display: none; }
 }
+
+/* the board view fills the window: no page scroll under the columns */
+html.board-fit [data-shell] { padding-bottom: 0; }

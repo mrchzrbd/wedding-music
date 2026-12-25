@@ -83,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <SearchCtx.Provider value={{ open }}>
       <SongSheetProvider>
       <TriageProvider>
-      <div className="min-h-svh bg-paper pb-[calc(var(--chrome-b,72px)+24px)] md:pb-28">
+      <div data-shell className="min-h-svh bg-paper pb-[calc(var(--chrome-b,72px)+24px)] md:pb-28">
         <header className="sticky top-0 z-30 border-b border-line/70 bg-ivory/85 backdrop-blur-md print:hidden">
           <div className={cx("mx-auto flex h-16 items-center gap-3 px-4 md:px-6", "max-w-[1680px]")}>
             <Link href="/" className="flex items-center gap-2.5">

@@ -1,13 +1,13 @@
 "use client";
 
-import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, closestCorners, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "../Icon";
-import { Bar, Menu, MenuItem, Modal, cx } from "../ui";
+import { Bar, Menu, MenuItem, Modal, cx, useMediaQuery } from "../ui";
 import { InlineName, SectionDetails, useSections } from "../SectionTools";
 import { Artwork, FindRow, SectionChips, SongMenu, TagDots } from "../music";
 import { useSuggestions } from "../Suggest";
@@ -32,9 +32,9 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
   const [details, setDetails] = useState<string | null>(null);
   const [del, setDel] = useState<string | null>(null);
   const sections = useSections();
+  const phone = useMediaQuery("(max-width: 767px)");
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   // on Language/Genre/Decade an empty Unsorted column is just noise
@@ -60,20 +60,30 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
     drop(from.song, to.lane, from.lane, to.song);
   };
 
+  if (phone)
+    return (
+      <>
+        <PhoneBoard lanes={all} board={board} filter={filter} onDetails={setDetails} onDelete={setDel} />
+        <SectionDetails id={details} onClose={() => setDetails(null)} />
+        <Modal
+          open={!!del}
+          onClose={() => setDel(null)}
+          title={`Delete “${del ? listById(space, del)?.name : ""}”?`}
+          size="sm"
+          footer={
+            <>
+              <button className="btn btn-secondary" onClick={() => setDel(null)}>Cancel</button>
+              <button className="btn btn-danger" onClick={() => { if (del) sections.remove(del); setDel(null); }}>Delete {noun}</button>
+            </>
+          }
+        >
+          <p className="text-[15px] text-ink-2">Its songs stay in the library and on the other boards. Any with no other {noun} on this board go back to Unsorted.</p>
+        </Modal>
+      </>
+    );
+
   return (
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setActive(null)}>
-      <nav className="-mx-4 mb-2 flex gap-1 no-scrollbar overflow-x-auto px-4 pb-1 md:hidden" aria-label="Jump to a column">
-        {all.map((l) => {
-          const n = laneSongs(space, l.id, board).length;
-          return (
-            <button key={l.id} onClick={() => document.getElementById(`col-${l.id}`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" })} className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-ink/5 hover:text-ink">
-              {l.color && <span className="h-2 w-2 rounded-full" style={{ background: l.color }} />}
-              {l.name}
-              <span className={cx("num text-[11px]", n ? "text-ink-3" : "text-ink-3/50")}>{n}</span>
-            </button>
-          );
-        })}
-      </nav>
       <div className="relative">
       <ScrollArrows el={scroller} />
       <div ref={scroller} className={cx("board-scroll -mx-4 flex scroll-px-4 gap-3 px-4 pb-3 md:-mx-6 md:scroll-px-6 md:px-6", active ? "snap-none" : "snap-x md:snap-none")}>
@@ -106,7 +116,7 @@ export function Board({ filter, board = MOMENTS }: { filter?: (s: Song) => boole
   );
 }
 
-function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; board: string; filter?: (s: Song) => boolean; onDetails: (id: string) => void; onDelete: (id: string) => void }) {
+function Column({ lane, board, filter, onDetails, onDelete, phone }: { lane: Lane; board: string; filter?: (s: Song) => boolean; onDetails: (id: string) => void; onDelete: (id: string) => void; phone?: boolean }) {
   const { space } = useStore();
   const review = useReview();
   const router = useRouter();
@@ -126,7 +136,9 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
       ref={setNodeRef}
       id={`col-${lane.id}`}
       className={cx(
-        "snap-start flex h-[var(--board-h,calc(100svh-370px))] min-h-[320px] w-[calc(100vw-56px)] max-w-[340px] shrink-0 flex-col md:h-[calc(100svh-250px)] md:min-h-[380px] rounded-[var(--radius-lg)] transition-colors md:w-[304px]",
+        phone
+          ? "flex min-h-[calc(100svh-330px)] w-full flex-col rounded-[var(--radius-lg)]"
+          : "flex h-[var(--board-h,calc(100svh-250px))] min-h-[380px] w-[304px] shrink-0 flex-col rounded-[var(--radius-lg)] transition-colors",
         lane.kind === "unsorted" ? "bg-ink/[.06]" : lane.kind === "unsure" ? "bg-ochre-50" : "bg-sand/50",
         isOver && "ring-2 ring-sage-500",
       )}
@@ -184,15 +196,21 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
       </header>
       {finding && <ColumnFinder lane={lane} board={board} songs={all} onClose={() => setFinding(false)} />}
       <SortableContext items={songs.map((s) => lane.id + SEP + s.id)} strategy={verticalListSortingStrategy}>
-        <ol className="flex min-h-12 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain px-2 pb-2">
-          {songs.map((s) => (
-            <SortableCard key={s.id} song={s} lane={lane.id} board={board} />
-          ))}
+        <ol className={cx("flex min-h-12 flex-1 flex-col gap-1.5 px-2 pb-2", !phone && "overflow-y-auto overscroll-y-contain")}>
+          {songs.map((s) =>
+            phone ? (
+              <li key={s.id} data-card>
+                <Card song={s} lane={lane.id} board={board} />
+              </li>
+            ) : (
+              <SortableCard key={s.id} song={s} lane={lane.id} board={board} />
+            ),
+          )}
           {songs.length === 0 && !finding && (
             <li className="grid flex-1 place-items-center rounded-[var(--radius-md)] border border-dashed border-ink/15 px-3 py-6 text-center text-[13px] text-ink-3">
-              {bucket ? (lane.kind === "unsure" ? "Drop here to flag" : "All sorted") : (
+              {bucket ? (lane.kind === "unsure" ? (phone ? "Nothing flagged" : "Drop here to flag") : "All sorted") : (
                 <span>
-                  Drop songs here, or
+                  {phone ? "No songs yet." : "Drop songs here, or"}
                   <button className="mt-1 block w-full font-semibold text-sage-700 hover:underline" onClick={() => setFinding(true)}>find songs for {lane.name}</button>
                 </span>
               )}
@@ -211,16 +229,16 @@ function Column({ lane, board, filter, onDetails, onDelete }: { lane: Lane; boar
  */
 function useBoardScroll() {
   const ref = useRef<HTMLDivElement>(null);
-  // phone: columns fill exactly the space between the toolbar and the tab bar,
-  // so the page itself never scrolls and only one thing moves under your thumb
+  // the board fills the window exactly, so the page never scrolls under it: only the columns move
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const root = document.documentElement;
+    root.classList.add("board-fit");
     const fit = () => {
-      if (window.innerWidth >= 768) return el.style.removeProperty("--board-h");
       const top = el.getBoundingClientRect().top + window.scrollY;
-      const chrome = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--chrome-b")) || 72;
-      el.style.setProperty("--board-h", `${Math.round(window.innerHeight - top - chrome - 36)}px`);
+      const chrome = parseFloat(getComputedStyle(root).getPropertyValue("--chrome-b")) || 0;
+      el.style.setProperty("--board-h", `${Math.max(380, Math.round(window.innerHeight - top - chrome - 12 - 40))}px`);
     };
     fit();
     const t = setTimeout(fit, 300);
@@ -228,6 +246,7 @@ function useBoardScroll() {
     window.addEventListener("chrome-change", fit);
     return () => {
       clearTimeout(t);
+      root.classList.remove("board-fit");
       window.removeEventListener("resize", fit);
       window.removeEventListener("chrome-change", fit);
     };
@@ -235,20 +254,27 @@ function useBoardScroll() {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // A mouse wheel over a column scrolls that column, always (never jumps sideways at its end).
+    // Over the board's background and headers it moves the board sideways, smoothly.
+    let goal: number | null = null;
+    let idle: ReturnType<typeof setTimeout> | undefined;
     const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
-      // let a column's own list scroll first
-      let n = e.target as HTMLElement | null;
-      while (n && n !== el) {
-        if (n.scrollHeight > n.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) {
-          const atTop = n.scrollTop <= 0, atEnd = n.scrollTop + n.clientHeight >= n.scrollHeight - 1;
-          if (!(e.deltaY < 0 && atTop) && !(e.deltaY > 0 && atEnd)) return;
-          break;
-        }
-        n = n.parentElement;
-      }
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
+      const list = (e.target as HTMLElement).closest("ol");
+      if (list && el.contains(list) && list.scrollHeight > list.clientHeight + 1) return;
       e.preventDefault();
-      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+      const d = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientWidth : 1);
+      const max = el.scrollWidth - el.clientWidth;
+      if (Math.abs(d) < 40) {
+        // trackpads already send smooth, small steps
+        goal = null;
+        el.scrollLeft += d;
+        return;
+      }
+      goal = Math.max(0, Math.min(max, (goal ?? el.scrollLeft) + d * 1.4));
+      el.scrollTo({ left: goal, behavior: "smooth" });
+      clearTimeout(idle);
+      idle = setTimeout(() => (goal = null), 350);
     };
     let drag: { x: number; left: number } | null = null;
     const down = (e: PointerEvent) => {
@@ -432,5 +458,164 @@ function Card({ song, lane, overlay, board = MOMENTS }: { song: Song; lane: stri
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * The board on a phone: one column at a time, full width.
+ * The page scrolls up and down like any page (nothing scrolls inside it),
+ * a sideways swipe moves to the next or previous column, and the tabs on top jump anywhere.
+ * Nothing can be dragged by accident: songs move from their menu or their sheet.
+ */
+function PhoneBoard({ lanes: all, board, filter, onDetails, onDelete }: { lanes: Lane[]; board: string; filter?: (s: Song) => boolean; onDetails: (id: string) => void; onDelete: (id: string) => void }) {
+  const { space } = useStore();
+  const key = `wm.col.${board}`;
+  const [laneId, setLaneId] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(key) ?? all[0]?.id;
+    } catch {
+      return all[0]?.id;
+    }
+  });
+  const idx = Math.max(0, all.findIndex((l) => l.id === laneId));
+  const lane = all[idx];
+  const [dx, setDx] = useState(0);
+  const [anim, setAnim] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  const tabs = useRef<HTMLDivElement>(null);
+  const g = useRef<{ x: number; y: number; t: number; id: number; lock: "x" | "y" | null } | null>(null);
+  const swiped = useRef(false);
+
+  const go = (to: number, from?: "left" | "right") => {
+    const n = Math.max(0, Math.min(all.length - 1, to));
+    const next = all[n];
+    if (!next) return;
+    try {
+      sessionStorage.setItem(key, next.id);
+    } catch {
+      /* ignore */
+    }
+    // keep your place: if you'd scrolled down the old column, start the new one at its top
+    const top = (area.current?.getBoundingClientRect().top ?? 0) + window.scrollY - 64 - 52;
+    if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top) });
+    if (from && n !== idx) {
+      const w = area.current?.offsetWidth ?? 360;
+      setAnim(false);
+      setDx(from === "left" ? -w * 0.35 : w * 0.35);
+      setLaneId(next.id);
+      requestAnimationFrame(() => requestAnimationFrame(() => (setAnim(true), setDx(0))));
+    } else {
+      setAnim(true);
+      setDx(0);
+      setLaneId(next.id);
+    }
+  };
+
+  // the active tab always in view
+  useEffect(() => {
+    const bar = tabs.current;
+    const on = bar?.querySelector<HTMLElement>("[aria-selected=true]");
+    if (bar && on) bar.scrollTo({ left: on.offsetLeft - bar.offsetWidth / 2 + on.offsetWidth / 2, behavior: "smooth" });
+  }, [idx]);
+
+  const down = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse") return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, select, [role=menu], [data-noswipe]")) return;
+    g.current = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, lock: null };
+    swiped.current = false;
+  };
+  const move = (e: React.PointerEvent) => {
+    const s = g.current;
+    if (!s || s.id !== e.pointerId) return;
+    const mx = e.clientX - s.x, my = e.clientY - s.y;
+    if (!s.lock) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      s.lock = Math.abs(mx) > Math.abs(my) * 1.2 ? "x" : "y";
+      if (s.lock === "y") return void (g.current = null);
+      swiped.current = true;
+      setAnim(false);
+    }
+    // a little resistance past the first and last column
+    const edge = (idx === 0 && mx > 0) || (idx === all.length - 1 && mx < 0);
+    setDx(edge ? mx * 0.25 : mx);
+  };
+  const up = (e: React.PointerEvent) => {
+    const s = g.current;
+    g.current = null;
+    if (!s || s.lock !== "x") return;
+    const mx = e.clientX - s.x;
+    const v = mx / Math.max(1, performance.now() - s.t);
+    const w = area.current?.offsetWidth ?? 360;
+    if ((mx < -w * 0.22 || v < -0.45) && idx < all.length - 1) go(idx + 1, "right");
+    else if ((mx > w * 0.22 || v > 0.45) && idx > 0) go(idx - 1, "left");
+    else {
+      setAnim(true);
+      setDx(0);
+    }
+  };
+  const cancel = () => {
+    g.current = null;
+    setAnim(true);
+    setDx(0);
+  };
+
+  if (!lane) return null;
+  return (
+    <DndContext sensors={[]}>
+      <div className="sticky top-16 z-20 -mx-4 mb-3 border-b border-line/70 bg-ivory/95 backdrop-blur-md">
+        <div ref={tabs} className="no-scrollbar flex gap-1 overflow-x-auto px-4 py-2" role="tablist" aria-label="Columns">
+          {all.map((l, i) => {
+            const n = laneSongs(space, l.id, board).length;
+            const on = i === idx;
+            return (
+              <button
+                key={l.id}
+                role="tab"
+                aria-selected={on}
+                onClick={() => go(i, i > idx ? "right" : "left")}
+                className={cx("flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-colors", on ? "bg-ink text-ivory" : "text-ink-2 active:bg-ink/5")}
+              >
+                {l.color && <span className="h-2 w-2 rounded-full" style={{ background: l.color }} />}
+                {l.name}
+                <span className={cx("num text-[12px]", on ? "text-ivory/70" : n ? "text-ink-3" : "text-ink-3/50")}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div
+        ref={area}
+        className="relative touch-pan-y"
+        onPointerDownCapture={down}
+        onPointerMoveCapture={move}
+        onPointerUpCapture={up}
+        onPointerCancelCapture={cancel}
+        onClickCapture={(e) => {
+          if (swiped.current) {
+            e.stopPropagation();
+            e.preventDefault();
+            swiped.current = false;
+          }
+        }}
+      >
+        <div
+          key={lane.id}
+          style={{ transform: dx ? `translate3d(${dx}px,0,0)` : undefined, transition: anim ? "transform 260ms var(--ease-out)" : "none", opacity: dx ? Math.max(0.55, 1 - Math.abs(dx) / 700) : 1 }}
+        >
+          <Column lane={lane} board={board} filter={filter} onDetails={onDetails} onDelete={onDelete} phone />
+        </div>
+      </div>
+      <div className="mt-3 flex items-center justify-between text-[13px] text-ink-3">
+        <button className="flex h-10 items-center gap-1 rounded-full px-3 disabled:opacity-30" disabled={idx === 0} onClick={() => go(idx - 1, "left")}>
+          <Icon name="chevronLeft" size={16} /> {all[idx - 1]?.name ?? ""}
+        </button>
+        <span className="num">{idx + 1} / {all.length}</span>
+        <button className="flex h-10 items-center gap-1 rounded-full px-3 disabled:opacity-30" disabled={idx === all.length - 1} onClick={() => go(idx + 1, "right")}>
+          {all[idx + 1]?.name ?? ""} <Icon name="chevronRight" size={16} />
+        </button>
+      </div>
+      <AddColumn board={board} />
+    </DndContext>
   );
 }
