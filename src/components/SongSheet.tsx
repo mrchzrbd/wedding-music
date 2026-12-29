@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Face, Sheet } from "./ui";
@@ -35,7 +37,7 @@ function SongSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
   const ban = t ? bannedMatch(space, t) : undefined;
 
   return (
-    <Sheet open={!!song} onClose={onClose} title={t?.title ?? ""} subtitle={t ? `${t.artist}${t.album ? ` · ${t.album}` : ""}` : ""}>
+    <Sheet open={!!song} onClose={onClose} title={t?.title ?? ""} subtitle={t ? <><Link href={t.artistId ? `/artist/${t.artistId}` : `/artist/find?name=${encodeURIComponent(t.artist.split(/,| & /)[0])}`} onClick={onClose} className="text-sage-700 hover:underline">{t.artist}</Link>{t.album ? ` · ${t.album}` : ""}</> : ""}>
       {song && t && (
         <div className="grid gap-6">
           <div className="flex items-center gap-4">

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Face, Menu, MenuItem, cx } from "./ui";
@@ -497,33 +499,36 @@ export function FindRow({ track, queue, target, lang, sub, small }: { track: Tra
   const ban = bannedMatch(space, track);
   const name = laneName(space, target);
   const where = dup ? [...sectionsOf(space, dup.id).map((g) => g.name)] : [];
+  const artistHref = track.artistId ? `/artist/${track.artistId}` : `/artist/find?name=${encodeURIComponent(track.artist.split(/,| & | feat\.? /i)[0])}`;
   return (
-    <div className={cx("flex items-center gap-3 rounded-[var(--radius-md)] px-2 hover:bg-white/70", small ? "py-1" : "py-1.5")}>
-      <Artwork track={track} queue={queue} size={small ? 40 : 48} />
+    <div className={cx("flex items-center gap-3", small ? "py-1.5" : "py-2")}>
+      <Artwork track={track} queue={queue} size={small ? 40 : 46} className="!rounded-[6px]" />
       <div className="min-w-0 flex-1">
-        <p className={cx("truncate font-semibold leading-tight", small ? "text-[14px]" : "text-[15px]")}>{track.title}</p>
-        <p className="truncate text-[13px] text-ink-3">
-          {track.artist}
-          {track.year ? ` · ${track.year}` : ""}
-          {lang && !small ? ` · ${LANG[lang].short}` : ""}
+        <p className={cx("truncate leading-tight font-medium", small ? "text-[14px]" : "text-[15.5px]")}>
+          {track.title}
+          {track.explicit && <span className="ml-1.5 inline-grid h-[15px] w-[15px] place-items-center rounded-[3px] bg-ink/15 align-[1px] text-[9.5px] font-bold text-ink-2">E</span>}
+        </p>
+        <p className="mt-0.5 truncate text-[13.5px] text-ink-3">
+          <Link href={artistHref} className="hover:text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{track.artist}</Link>
+          {track.year && !small ? ` · ${track.year}` : ""}
         </p>
         {ban ? (
           <p className="flex items-center gap-1 text-[12.5px] font-semibold text-brick">
             <Icon name="ban" size={12} /> On the avoid list
           </p>
         ) : dup && !here ? (
-          <p className="truncate text-[12.5px] text-sage-700">Already in {where.length ? where.join(", ") : "Unsorted"}</p>
+          <p className="truncate text-[12.5px] text-sage-700">In {where.length ? where.join(", ") : "Unsorted"}</p>
         ) : (
           sub
         )}
       </div>
       {here ? (
-        <button className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-sage-50 px-3.5 text-[14px] font-semibold text-sage-700" onClick={() => dup && openSong(dup.id)} title="Added. Tap for details">
-          <Icon name="check" size={16} /> {small ? "" : "Added"}
+        <button className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-sage-700" onClick={() => dup && openSong(dup.id)} aria-label={`${track.title} is in ${name}. Details`} title="Added. Tap for details">
+          <Icon name="check" size={19} />
         </button>
       ) : (
         <button
-          className={cx("inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-colors disabled:opacity-60", ban ? "bg-white text-ink-2 ring-1 ring-line" : "bg-sage-700 text-ivory hover:bg-sage-800")}
+          className={cx("inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[13.5px] font-semibold transition-colors disabled:opacity-60", ban ? "bg-ink/5 text-ink-2" : "bg-sage-700/10 text-sage-800 hover:bg-sage-700/15 active:bg-sage-700/25")}
           disabled={busy}
           aria-label={`Add ${track.title} to ${name}`}
           onClick={async () => {
@@ -532,7 +537,7 @@ export function FindRow({ track, queue, target, lang, sub, small }: { track: Tra
             setBusy(false);
           }}
         >
-          {busy ? <span className="spinner" /> : <Icon name="plus" size={16} />}
+          {busy ? <span className="spinner" /> : <Icon name="plus" size={15} />}
           {small ? "" : "Add"}
         </button>
       )}

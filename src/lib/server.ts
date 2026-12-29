@@ -38,6 +38,8 @@ export interface ITunes {
   primaryGenreName?: string;
   releaseDate?: string;
   trackExplicitness?: string;
+  artistId?: number;
+  collectionId?: number;
 }
 
 export const art = (u?: string, px = 300) => u?.replace(/\/\d+x\d+(bb)?\.(jpg|png|webp)$/, `/${px}x${px}bb.jpg`);
@@ -58,6 +60,8 @@ export function fromITunes(r: ITunes): Track | null {
     genre: r.primaryGenreName,
     year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : undefined,
     explicit: r.trackExplicitness === "explicit",
+    artistId: r.artistId ? String(r.artistId) : undefined,
+    albumId: r.collectionId ? String(r.collectionId) : undefined,
   };
 }
 

@@ -19,10 +19,12 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/board", label: "Board", icon: "board" },
   { href: "/avoid", label: "Avoid", icon: "ban" },
-  { href: "/find", label: "Find songs", icon: "search" },
+  { href: "/find", label: "Search", icon: "search" },
   { href: "/sheet", label: "DJ sheet", icon: "file" },
 ];
-const isOn = (href: string, path: string) => (href === "/" ? path === "/" : href === "/board" ? path.startsWith("/board") || path.startsWith("/p/") : path.startsWith(href));
+const MUSIC = ["/find", "/artist", "/album", "/playlist", "/charts"];
+const isOn = (href: string, path: string) =>
+  href === "/" ? path === "/" : href === "/board" ? path.startsWith("/board") || path.startsWith("/p/") : href === "/find" ? MUSIC.some((m) => path.startsWith(m)) : path.startsWith(href);
 
 /* ------------------------------------------------------------------ */
 const SearchCtx = createContext<{ open: (segment?: string, q?: string) => void }>({ open: () => {} });
@@ -96,7 +98,7 @@ export function Shell({ children }: { children: ReactNode }) {
               {NAV.map((n) => {
                 const on = isOn(n.href, path);
                 return (
-                  <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={cx("relative rounded-full px-3.5 py-2 text-[15px] font-medium transition-colors", on ? "bg-ink text-ivory" : "text-ink-2 hover:bg-ink/5 hover:text-ink")}>
+                  <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={cx("relative rounded-full px-3.5 py-1.5 text-[15px] transition-colors", on ? "bg-ink/[.07] font-semibold text-ink" : "font-medium text-ink-2 hover:text-ink")}>
                     {n.label}
                     {n.href === "/board" && pending > 0 && <span className="num ml-1.5 rounded-full bg-ochre px-1.5 text-[11px] font-bold text-white">{pending}</span>}
                   </Link>

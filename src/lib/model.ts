@@ -27,6 +27,8 @@ export interface Track {
   genre?: string;
   year?: number;
   explicit?: boolean;
+  artistId?: string; // Apple Music artist, for the artist page
+  albumId?: string; // Apple Music album
 }
 
 /** A song in the library. It can sit in any number of sections. */
