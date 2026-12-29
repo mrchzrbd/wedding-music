@@ -97,7 +97,12 @@ export async function artistPage(id: string, cc: string) {
   ]);
   const head = songsRaw.find((r) => r.wrapperType === "artist") ?? albumsRaw.find((r) => r.wrapperType === "artist");
   const name = head?.artistName ?? songsRaw.find((r) => r.artistName)?.artistName ?? "";
-  const all = oneOfEach((songsRaw.map(fromITunes).filter(Boolean) as Track[]).filter((t) => t.artistId === id || !t.artistId));
+  // Apple's artist lookup only lists some songs: open every album and single too, so nothing is missing
+  const albumIds = [...new Set(albumsRaw.filter((r) => r.wrapperType === "collection" && r.collectionId).map((r) => String(r.collectionId)))].slice(0, 120);
+  const chunks: string[][] = [];
+  for (let i = 0; i < albumIds.length; i += 20) chunks.push(albumIds.slice(i, i + 20));
+  const fromAlbums = (await Promise.all(chunks.map((c) => it(`/lookup?id=${c.join(",")}&entity=song&limit=200&country=${cc}`, HOUR * 24).catch(() => [] as ITAll[])))).flat();
+  const all = oneOfEach(([...songsRaw, ...fromAlbums].map(fromITunes).filter(Boolean) as Track[]).filter((t) => t.artistId === id || !t.artistId || plain(t.artist).includes(plain(name))));
   // "popular": Apple's own search ranks an artist's songs by popularity
   let top: Track[] = [];
   try {
@@ -227,9 +232,21 @@ export async function dzPlaylists(q: string, n = 40) {
     .map(dzList);
 }
 
+/** The most-followed playlists, minus sleep, study and seasonal ones, topped up with today's hits. */
 export async function dzTopPlaylists() {
-  const j = await dz<{ data: DzPlaylist[] }>(`/chart/0/playlists?limit=30`, HOUR * 6);
-  return j.data.map(dzList);
+  const OFF = /sleep|lofi|lo-fi|study|calm|piano|relax|christmas|no[eë]l|meditat|focus|rain|white noise|baby/i;
+  const [chart, hits, party, fr] = await Promise.all([
+    dz<{ data: DzPlaylist[] }>(`/chart/0/playlists?limit=60`, HOUR * 6).then((j) => j.data.map(dzList)).catch(() => [] as Collection[]),
+    dzPlaylists("top hits", 12).catch(() => [] as Collection[]),
+    dzPlaylists("party hits", 8).catch(() => [] as Collection[]),
+    dzPlaylists("hits du moment", 8).catch(() => [] as Collection[]),
+  ]);
+  const seen = new Set<string>();
+  return [...chart, ...hits, ...party, ...fr].filter((p) => {
+    if (OFF.test(p.title) || seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  }).slice(0, 36);
 }
 
 /** A Deezer playlist with all its songs (up to 500). */
@@ -259,12 +276,18 @@ async function fillIn(rows: { title: string; artist: string; ms?: number }[]): P
     while (next < Math.min(out.length, 120)) {
       const i = next++;
       const r = rows[i];
-      try {
-        const j = await dz<{ data: DzTrack[] }>(`/search?q=${encodeURIComponent(`artist:"${r.artist.split(",")[0]}" track:"${r.title.replace(/\(.*?\)|-.*$/g, "").trim()}"`)}&limit=1`, HOUR * 48);
-        const t = j.data[0];
-        if (t) out[i] = { ...dzTrack(t), title: r.title, artist: r.artist };
-      } catch {
-        /* keep the plain row */
+      const a = r.artist.split(",")[0].trim(), title = r.title.replace(/\(.*?\)|\[.*?\]| - .*$/g, "").trim();
+      for (const q of [`artist:"${a}" track:"${title}"`, `${a} ${title}`]) {
+        try {
+          const j = await dz<{ data: DzTrack[] }>(`/search?q=${encodeURIComponent(q)}&limit=1`, HOUR * 48);
+          const t = j.data[0];
+          if (t) {
+            out[i] = { ...dzTrack(t), title: r.title, artist: r.artist };
+            break;
+          }
+        } catch {
+          /* keep the plain row */
+        }
       }
     }
   };
@@ -301,7 +324,9 @@ export async function fromLink(raw: string, cc: string) {
     const e = JSON.parse(data[1])?.props?.pageProps?.state?.data?.entity;
     if (!e?.trackList?.length) throw new Error("This Spotify playlist is private or empty");
     const tracks = await fillIn(e.trackList.map((t: { title: string; subtitle: string; duration?: number }) => ({ title: t.title, artist: t.subtitle.replace(/\u00a0/g, " "), ms: t.duration })));
-    const cover = e.coverArt?.sources?.sort((a: { width: number }, b: { width: number }) => b.width - a.width)[0]?.url ?? e.visualIdentity?.image?.[0]?.url;
+    const cover = e.coverArt?.sources?.sort((a: { width: number }, b: { width: number }) => b.width - a.width)[0]?.url ?? e.visualIdentity?.image?.sort((a: { maxWidth: number }, b: { maxWidth: number }) => b.maxWidth - a.maxWidth)[0]?.url;
+    // an album's songs all share its cover
+    if (m[1] === "album" && cover) for (const t of tracks) t.artwork ??= cover;
     return { collection: { id: m[2], kind: m[1] as "playlist" | "album", title: e.name ?? e.title, by: e.subtitle ?? "Spotify", cover, count: tracks.length, source: "sp", url: u.href } as Collection, tracks };
   }
 
