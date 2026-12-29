@@ -102,7 +102,7 @@ export async function artistPage(id: string, cc: string) {
   const chunks: string[][] = [];
   for (let i = 0; i < albumIds.length; i += 20) chunks.push(albumIds.slice(i, i + 20));
   const fromAlbums = (await Promise.all(chunks.map((c) => it(`/lookup?id=${c.join(",")}&entity=song&limit=200&country=${cc}`, HOUR * 24).catch(() => [] as ITAll[])))).flat();
-  const all = oneOfEach(([...songsRaw, ...fromAlbums].map(fromITunes).filter(Boolean) as Track[]).filter((t) => t.artistId === id || !t.artistId || plain(t.artist).includes(plain(name))));
+  const all = oneOfEach(([...songsRaw, ...fromAlbums].map(fromITunes).filter(Boolean) as Track[]).filter((t) => (t.artistId === id || !t.artistId || plain(t.artist).includes(plain(name))) && !/\[mixed\]|\(mixed\)|\bmixed\b.*\/| \/ .* \/ /i.test(t.title)));
   // "popular": Apple's own search ranks an artist's songs by popularity
   let top: Track[] = [];
   try {
